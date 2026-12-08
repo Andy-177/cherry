@@ -1,0 +1,145 @@
+cherry本身是devkit的超集，即cherry包含devkit的全部功能，使用cherry devkit devkit指令 即可在cherry里使用devkit
+cherry同时支持cherry的构建系统和devkit的构建系统
+先看cherry包
+cherry包里有manifest.json，先看这个
+{
+    "name":"example",
+    "author":"examplea",
+    "version":"1.0.0",
+    "desc":"This is an example",
+    "readme":"readme.txt",
+    "license":"License.txt",
+    "recipe":null,
+    "vcode":0
+}
+name就是软件名
+author就算这个软件包的作者
+version是软件包的版本
+这三个必填，这个和store里软件的文件夹结构创建有密切关系
+desc可选，是包的简单描述
+readme就是readme
+license是许可证，安装软件包的时候会打印许可证在终端里，要同意许可证(Y)后才能继续安装，也可也使用-y
+recipe就是devkit的配方，相当于安装时先执行 cherry devkit build 配方名 来将包处理好，然后再由install.lua安装
+vcode全程versioncode，这个是数子类型，用来找出最新的软件包，这个序号越大越新，不可以重复，如果同一个author@name的vcode或version字段重复都会拒绝安装
+接下来是包脚本
+这里的打包和安装脚本是install.lua，下面是install.lua的内容
+local system = pyeval("get_system_info()")
+if system ~= "win_amd64"
+    print("Only supports win_amd64")
+else
+    packer("win_amd64")
+    install()
+end
+打包安装脚本的名字必须是install.lua，不能是其他名字
+可以看到其使用pyeval获取表达式返回的值，然后根据值判断是什么系统，这个packer是将softwares文件夹里的多个软件包中的一个打包到software文件夹
+假如文件结构是./softwares/win_amd64/hi.txt和./software，那么packer("win_amd64")就是把hi.txt移动到software里
+install是将处理好的software安装到store里，store的文件夹格式是 作者名/软件名/版本号/software，安装好的软件就在 作者名/软件名/版本号/software，而env.lua install.lua License.txt manifest.json readme.txt这些则会在 作者名/软件名/版本号 里
+下面是env.lua这个脚本，这个专门配置环境变量，同样这个脚本也必须叫env.lua
+local env = {
+    aaa = software()
+}
+envconfig(env)
+main("主程序相对于software文件夹的位置")
+
+当cherry使用这个软件的时候会执行这个lua，lua里面执行envconfig让python拿到里面的键值对，即key = value
+main是设置这个软件包的主程序，比如主程序是software\\bin\\main.exe，那么main就可以写成main("bin/main.exe")，cherry在执行这个lua时会获取到主程序的
+
+env.lua和install.lua虽然都是包脚本，但是env.lua和install.lua唯一都有的函数只有pyeval函数用于执行python表达式，其他函数是不通用的，比如env不能用packer()函数，因为那是安装器才能用的，同理install也无法找到software()这个函数，因为这是env专有的
+
+cherry默认会在用户的HOME目录创建chconfig.lua的cherry配置文件，里面的格式如下
+local config = {
+    cherry_path = pyeval("__import__('pathlib').Path.home()")
+}
+chconfig(config)
+
+和env类似，执行chconfig函数后python也会拿到配置表，然后cherry_path自然就算cherry的默认文件夹了，也就是cherry文件夹默认是 ~/cherry ，上面的cherry配置和env以及install也是不通用的，当然pyeval除外，还是要靠表达式求值
+
+包的安装过程是这样，先提取软件包里的内容物到 cherry/cache/软件包sha256@时间戳 里，然后执行recipe字段里填写的配方，之后执行install.lua，最后安装进store后如果要使用执行env.lua获取并配置好环境变量后再使用
+
+使用cherry install 软件包 安装软件包，软件包的后缀名为zip或者chy，chy格式就是zip包前面加上63 68 79这个16进制魔数而已
+cherry包的结构是平铺的，压缩包里的样子大概是下面这样
+example.zip
+│  env.lua
+│  install.lua
+│  License.txt
+│  manifest.json
+│  readme.txt
+如果预先有软件可以放softwares里，software文件夹不要创建，因为就算里面有software文件夹也会先删除，然后执行install.lua再生成software
+
+使用cherry devbox devkit指令 example.zip 相当于自动释放example这个软件包到cherry/cache并且使用内置devkit子命令执行软件包的recipe字段填写的devkit配方，比如cherry devbox build example.zip相当于执行devkit build recipe.json，当然如果recipe字段为null就会提示该软件包没有配方
+
+store文件夹在 cherry/store里
+
+注意，下面命令中涉及包名的当没有指定版本号的时候默认选最新的
+使用cherry run 软件包 执行对应名字的软件包，如果有重名软件包，使用cherry run 作者名@软件包名 就可以执行，如果想使用特定版本，使用cherry run 作者名@软件包名:版本号 即可使用特定版本，运行软件包会自动执行这个软件包的env.lua
+使用cherry shell 软件包 主命令 子命令 或cherry sh 软件包 主命令 子命令 相当于 切换cwd到软件包所在的software目录下然后执行shell的命令，当然有env并且cherry获取到envconfig的话那么这个cwd同时还在软件包的env里，软件包的env会在exec里暂时完全覆盖系统的环境变量
+使用cherry exec 软件包 程序相对于software的路径 子命令 系统环境变量暂时被替换成软件包环境变量，执行程序并传入子命令
+使用cherry run 软件包 子命令 相当于执行cherry exec 软件包 env里声明的主程序路径 子命令
+使用--no-env或-nenv参数可以忽略env.lua里的envconfig返回的结果
+使用cherry uninstall 软件包 即可卸载软件包，卸载前会让按y或n，使用-y或-n可以非交互式的进行
+使用cherry list可以列出所有已安装的软件包，使用cherry list search 软件包 可以搜索软件包，不论直接list还是search都会在软件包下显示desc的内容，使用-ninfo或--no-info可以不显示desc
+> cherry list
+example
+author: examplea
+version: 1.0.0
+This is an example
+
+xxxxx
+author: xxxxxx
+version: 1.0.0
+xxxxxxxxxxxxxxxx
+使用cherry info 软件包 可以展示软件包的信息
+> cherry info example
+This is an example
+----------
+This is an example!!!
+> cherry info example --readme
+This is an example!!!
+> cherry info example --license
+No License
+使用cherry cat 软件包文件名.zip 相当于查看未安装的软件包信息，使用方法和info一样
+> cherry cat example.zip
+This is an example
+----------
+This is an example!!!
+> cherry cat example.zip --readme
+This is an example!!!
+> cherry cat example.zip --license
+No License
+
+卸载软件包
+> cherry uninstall 软件包
+将要卸载软件包，是否继续(y/n)
+y
+卸载完成
+
+安装软件包
+> cherry install example.zip
+This is an example
+----------
+This is an example!!!
+
+是否继续安装(y/n)
+Y
+
+No License
+
+是否同意许可(y/n)
+y
+
+正在执行recipe.json
+recipe的日志输出
+
+配方执行完毕
+
+执行install.lua
+设置软件结构中
+
+软件安装成功
+
+这里所有命令里出现的软件包比如cherry uninstall 软件包 指的是软件包的部分包名，软件包的包名解释如下
+author@name:version这是完整软件包包名
+@author是这个作者的所有软件包，一般只有搜索才能用这个，因为其他操作通常必须是指定单个软件包
+name是软件名，直接使用name只要没有出现两个作者用同一个软件名你还恰好装了两个的情况就没事，一般会卸载这个软件的所有版本
+name:version是软件名加版本号，如果没重复可以卸载指定版本号
+author@name是卸载这个作者这个名字的软件包的所有版本

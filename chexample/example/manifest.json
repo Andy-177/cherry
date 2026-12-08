@@ -1,0 +1,9 @@
+{
+    "name":"example",
+    "author":"examplea",
+    "version":"1.0.0",
+    "desc":"This is an example",
+    "readme":"readme.txt",
+    "license":"License.txt",
+    "recipe":null
+}
