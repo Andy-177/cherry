@@ -1,0 +1,281 @@
+"""cherry 的核心行为测试（无需额外依赖，直接 ``python -m unittest``）。"""
+
+from __future__ import annotations
+
+import io
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+import zipfile
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from cherry import dkb  # noqa: E402
+from cherry.config import CherryPaths  # noqa: E402
+from cherry.errors import InstallError, ManifestError, PackageError, StoreError  # noqa: E402
+from cherry.execute import exec_program, run as run_package, shell as shell_package  # noqa: E402
+from cherry.installer import install_package  # noqa: E402
+from cherry.manifest import parse_manifest  # noqa: E402
+from cherry.package import PackageArchive  # noqa: E402
+from cherry.store import (  # noqa: E402
+    installed_packages,
+    parse_ref,
+    resolve_many,
+    resolve_one,
+    search_packages,
+    uninstall,
+)
+
+SYSTEM = dkb.system()
+
+INSTALL_LUA = f"""local system = pyeval("get_system_info()")
+if system ~= "{SYSTEM}" then
+    print("Only supports {SYSTEM}")
+else
+    packer("{SYSTEM}")
+    install()
+end
+"""
+
+ENV_LUA = """local env = {
+    CHERRY_TEST = "yes",
+    CHERRY_MAIN = software()
+}
+envconfig(env)
+main("main.bat")
+"""
+
+
+def make_files(manifest: dict, *, env: bool = True, install: bool = True) -> dict[str, bytes]:
+    files: dict[str, bytes] = {
+        "manifest.json": json.dumps(manifest, ensure_ascii=False).encode("utf-8"),
+        "readme.txt": b"readme text",
+        "License.txt": b"MIT",
+        f"softwares/{SYSTEM}/main.bat": b"@echo off\r\necho main\r\n",
+        f"softwares/{SYSTEM}/tool.bat": b"@echo off\r\necho tool\r\n",
+    }
+    if env:
+        files["env.lua"] = ENV_LUA.encode("utf-8")
+    if install:
+        files["install.lua"] = INSTALL_LUA.encode("utf-8")
+    return files
+
+
+def write_zip(path: Path, files: dict[str, bytes], *, prefix: str = "") -> Path:
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in files.items():
+            archive.writestr(prefix + name, data)
+    return path
+
+
+def make_package(directory: Path, manifest: dict, *, chy: bool = False, prefix: str = "") -> Path:
+    suffix = ".chy" if chy else ".zip"
+    path = directory / (manifest["name"] + suffix)
+    write_zip(path, make_files(manifest), prefix=prefix)
+    if chy:
+        path.write_bytes(b"chy" + path.read_bytes())
+    return path
+
+
+def manifest(**overrides) -> dict:
+    data = {
+        "name": "example",
+        "author": "examplea",
+        "version": "1.0.0",
+        "desc": "This is an example",
+        "readme": "readme.txt",
+        "license": "License.txt",
+        "recipe": None,
+    }
+    data.update(overrides)
+    return data
+
+
+class BaseCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = Path(tempfile.mkdtemp(prefix="cherry-test-"))
+        self.paths = CherryPaths(config_file=self.temp / "chconfig.lua", root=self.temp / "home")
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.temp, ignore_errors=True)
+
+    def install(self, package: Path) -> Path:
+        with redirect_stdout(io.StringIO()):
+            result = install_package(package, self.paths, yes=True, no=False)
+        self.assertIsNotNone(result)
+        return result
+
+
+class ManifestTests(unittest.TestCase):
+    def test_required_fields(self) -> None:
+        with self.assertRaises(ManifestError):
+            parse_manifest({"name": "x", "version": "1"})
+        with self.assertRaises(ManifestError):
+            parse_manifest({"name": "x", "author": "a", "version": 1})
+
+    def test_optional_defaults(self) -> None:
+        parsed = parse_manifest({"name": "x", "author": "a", "version": "1"})
+        self.assertEqual(parsed.desc, "")
+        self.assertIsNone(parsed.readme)
+        self.assertEqual(parsed.vcode, 0)
+        self.assertFalse(parsed.has_vcode)
+
+    def test_explicit_vcode(self) -> None:
+        parsed = parse_manifest({"name": "x", "author": "a", "version": "1", "vcode": 3})
+        self.assertEqual(parsed.vcode, 3)
+        self.assertTrue(parsed.has_vcode)
+
+
+class RefTests(unittest.TestCase):
+    def test_forms(self) -> None:
+        self.assertEqual(parse_ref("name").name, "name")
+        self.assertEqual(parse_ref("name:1.0").version, "1.0")
+        self.assertEqual(parse_ref("author@name").author, "author")
+        self.assertEqual(parse_ref("author@name:1.0").name, "name")
+        self.assertTrue(parse_ref("@author").author_only)
+
+    def test_bad_forms(self) -> None:
+        for text in ("", "@", "a@", "@a:1", "a@@b"):
+            with self.assertRaises(StoreError):
+                parse_ref(text)
+
+
+class ArchiveTests(BaseCase):
+    def test_flat_zip(self) -> None:
+        path = make_package(self.temp, manifest())
+        archive = PackageArchive(path)
+        self.assertEqual(archive.format, "zip")
+        self.assertEqual(archive.manifest.name, "example")
+        self.assertEqual(archive.readme_text(), "readme text")
+        self.assertEqual(archive.license_text(), "MIT")
+
+    def test_chy(self) -> None:
+        path = make_package(self.temp, manifest(), chy=True)
+        archive = PackageArchive(path)
+        self.assertEqual(archive.format, "chy")
+        self.assertEqual(archive.manifest.author, "examplea")
+
+    def test_single_top_level_directory(self) -> None:
+        path = make_package(self.temp, manifest(), prefix="example/")
+        archive = PackageArchive(path)
+        self.assertEqual(archive.prefix, "example/")
+        self.assertEqual(archive.read_text("readme.txt"), "readme text")
+
+    def test_bad_chy_magic(self) -> None:
+        path = self.temp / "bad.chy"
+        path.write_bytes(b"not a zip")
+        with self.assertRaises(PackageError):
+            PackageArchive(path)
+
+
+class InstallTests(BaseCase):
+    def test_install_layout_and_manifest(self) -> None:
+        package = make_package(self.temp, manifest())
+        target = self.install(package)
+
+        self.assertEqual(target, self.paths.store / "examplea" / "example" / "1.0.0")
+        self.assertTrue((target / "software" / "main.bat").is_file())
+        self.assertTrue((target / "install.lua").is_file())
+        self.assertTrue((target / "env.lua").is_file())
+        self.assertTrue((target / "readme.txt").is_file())
+        self.assertTrue((target / "License.txt").is_file())
+        self.assertFalse((target / "softwares").exists())
+
+        stored = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(stored["packer"], "install.lua")
+        self.assertEqual(stored["env"], "env.lua")
+
+        packages = installed_packages(self.paths)
+        self.assertEqual(len(packages), 1)
+        self.assertEqual(packages[0].full_name, "examplea@example:1.0.0")
+
+    def test_duplicate_version_rejected(self) -> None:
+        package = make_package(self.temp, manifest())
+        self.install(package)
+        with self.assertRaises(InstallError):
+            self.install(package)
+
+    def test_duplicate_vcode_rejected(self) -> None:
+        first = make_package(self.temp, manifest(vcode=7))
+        self.install(first)
+        second_manifest = manifest(version="2.0.0", vcode=7)
+        second = self.temp / "second.zip"
+        write_zip(second, make_files(second_manifest))
+        with self.assertRaises(InstallError):
+            self.install(second)
+
+    def test_missing_vcode_is_not_duplicate(self) -> None:
+        self.install(make_package(self.temp, manifest()))
+        second = self.temp / "second.zip"
+        write_zip(second, make_files(manifest(version="2.0.0")))
+        self.install(second)
+        self.assertEqual(len(installed_packages(self.paths)), 2)
+
+    def test_latest_resolution(self) -> None:
+        old = make_package(self.temp, manifest(version="1.0.0", vcode=1))
+        new = self.temp / "new.zip"
+        write_zip(new, make_files(manifest(version="2.0.0", vcode=2)))
+        self.install(old)
+        self.install(new)
+
+        latest = resolve_one(self.paths, parse_ref("example"))
+        self.assertEqual(latest.version, "2.0.0")
+        self.assertEqual(len(resolve_many(self.paths, parse_ref("examplea@example"))), 2)
+        self.assertEqual(search_packages(self.paths, "@examplea")[0].author, "examplea")
+
+    def test_uninstall(self) -> None:
+        self.install(make_package(self.temp, manifest()))
+        packages = resolve_many(self.paths, parse_ref("example"))
+        uninstall(self.paths, packages)
+        self.assertEqual(installed_packages(self.paths), [])
+        self.assertFalse((self.paths.store / "examplea").exists())
+
+
+class ExecuteTests(BaseCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.target = self.install(make_package(self.temp, manifest()))
+
+    def _completed(self, returncode: int = 0):
+        result = mock.Mock()
+        result.returncode = returncode
+        return result
+
+    def test_run_uses_package_env(self) -> None:
+        with mock.patch("cherry.execute.subprocess.run", return_value=self._completed()) as run:
+            code = run_package(resolve_one(self.paths, parse_ref("example")), ["a", "b"])
+        self.assertEqual(code, 0)
+        args, kwargs = run.call_args
+        self.assertEqual(Path(args[0][0]).name, "main.bat")
+        self.assertEqual(list(args[0][1:]), ["a", "b"])
+        self.assertEqual(Path(kwargs["cwd"]), self.target / "software")
+        self.assertEqual(kwargs["env"]["CHERRY_TEST"], "yes")
+        self.assertEqual(kwargs["env"]["CHERRY_MAIN"], str(self.target / "software"))
+
+    def test_no_env_keeps_system_env(self) -> None:
+        with mock.patch("cherry.execute.subprocess.run", return_value=self._completed()) as run:
+            run_package(resolve_one(self.paths, parse_ref("example")), [], no_env=True)
+        kwargs = run.call_args.kwargs
+        self.assertIsNone(kwargs["env"])
+
+    def test_exec_and_shell(self) -> None:
+        package = resolve_one(self.paths, parse_ref("example"))
+        with mock.patch("cherry.execute.subprocess.run", return_value=self._completed()) as run:
+            exec_program(package, "tool.bat", ["x"])
+        self.assertEqual(Path(run.call_args.args[0][0]).name, "tool.bat")
+
+        with mock.patch("cherry.execute.subprocess.run", return_value=self._completed()) as run:
+            shell_package(package, ["echo", "hi"])
+        self.assertEqual(run.call_args.kwargs["cwd"], str(self.target / "software"))
+        self.assertIs(run.call_args.kwargs["shell"], True)
+
+
+if __name__ == "__main__":
+    unittest.main()

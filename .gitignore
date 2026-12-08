@@ -222,3 +222,6 @@ __marimo__/
 # devkit: 运行/构建产物
 .devkit/
 dkpymodule/src/devkit/
+
+# cherry: 运行/构建产物
+chpymodule/src/cherry/
