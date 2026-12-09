@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import shutil
 import time
 import uuid
@@ -17,9 +16,7 @@ from .lua import run_script
 from .manifest import Manifest
 from .package import PackageArchive
 from .store import installed_packages
-from .util import pushd
-
-_IGNORED_DIRS = {"softwares", ".devkit", ".dkcache", "__pycache__", ".git"}
+from .util import pushd, root_file
 
 
 @dataclass
@@ -68,15 +65,13 @@ class InstallContext:
 
         print("设置软件结构中")
         try:
-            shutil.copytree(self.package_root, temp, ignore=_ignore_entries)
-            manifest_data = self.manifest.to_dict(
-                packer="install.lua",
-                env="env.lua" if (self.package_root / "env.lua").is_file() else None,
-            )
-            (temp / "manifest.json").write_text(
-                json.dumps(manifest_data, ensure_ascii=False, indent=4) + "\n",
-                encoding="utf-8",
-            )
+            temp.mkdir()
+            # 只复制包根目录下的文件，额外目录一律丢弃；software/ 是唯一例外。
+            for entry in self.package_root.iterdir():
+                if entry.name == "software" or not entry.is_file():
+                    continue
+                shutil.copy2(entry, temp / entry.name)
+            shutil.copytree(software, temp / "software")
             if target.exists():
                 raise InstallError(f"安装目标已经存在: {target}")
             temp.rename(target)
@@ -86,10 +81,6 @@ class InstallContext:
 
         self.installed = True
         self.installed_path = target
-
-
-def _ignore_entries(_directory: str, names: list[str]) -> set[str]:
-    return {name for name in names if name in _IGNORED_DIRS}
 
 
 def _check_duplicates(paths: CherryPaths, manifest: Manifest) -> None:
@@ -145,8 +136,13 @@ def extract_archive(archive: PackageArchive, paths: CherryPaths) -> Path:
 
 
 def _run_recipe(package_root: Path, recipe: str) -> int:
+    path = root_file(package_root, recipe)
+    if path is None:
+        raise InstallError(
+            f"找不到配方文件（只支持与 manifest.json 同目录的文件）: {recipe}"
+        )
     with pushd(package_root):
-        return dkb.devkit(["build", recipe])
+        return dkb.devkit(["build", path.name])
 
 
 def install_package(

@@ -47,8 +47,8 @@ class Manifest:
         """``author@name``。"""
         return f"{self.author}@{self.name}"
 
-    def to_dict(self, *, packer: str | None = None, env: str | None = None) -> dict[str, Any]:
-        """返回写回磁盘用的字典；可补上 ``packer`` / ``env`` 字段。"""
+    def to_dict(self) -> dict[str, Any]:
+        """返回规范化后的 manifest 字典。"""
         data = dict(self.raw)
         data["name"] = self.name
         data["author"] = self.author
@@ -58,10 +58,6 @@ class Manifest:
         data["readme"] = self.readme
         data["license"] = self.license
         data["recipe"] = self.recipe
-        if packer is not None:
-            data["packer"] = packer
-        if env is not None:
-            data["env"] = env
         return data
 
 

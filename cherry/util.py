@@ -54,6 +54,27 @@ def safe_join(root: Path, relative: str) -> Path:
     return target
 
 
+def root_file(root: Path, name: str) -> Path | None:
+    """在 ``root`` 的直属文件里按字面文件名查找，不把 ``name`` 当路径。
+
+    ``manifest.json`` 里的 ``readme`` / ``license`` / ``recipe`` 只支持与
+    manifest 同目录的文件，所以 ``script/readme.txt`` 会被当成一个完整的文件名，
+    而不是子目录里的文件。
+    """
+    text = str(name).strip()
+    if not text or text in {".", ".."}:
+        return None
+    if any(char in text for char in ("/", "\\", "\0")):
+        return None
+    candidate = root / text
+    try:
+        if candidate.resolve().parent != root.resolve() or not candidate.is_file():
+            return None
+    except OSError:
+        return None
+    return candidate
+
+
 def normalize_zip_name(name: str) -> str:
     """把 zip 成员名规范成 ``/`` 分隔、无前导 ``./`` 的形式。"""
     text = name.replace("\\", "/").strip()

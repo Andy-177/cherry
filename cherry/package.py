@@ -88,42 +88,41 @@ class PackageArchive:
             raise ManifestError(f"{self.path} 里的 manifest.json 不是合法 JSON: {exc}") from exc
         return parse_manifest(raw, f"{self.path}:manifest.json")
 
-    def _member_for(self, relative: str) -> str | None:
-        text = normalize_zip_name(relative)
-        while text.startswith("./"):
-            text = text[2:]
-        if not text:
+    def _root_member(self, filename: str) -> str | None:
+        """按字面文件名查找包根目录下的成员，不把 ``filename`` 当路径。"""
+        text = normalize_zip_name(filename)
+        if not text or "/" in text:
             return None
-        candidates = [text]
-        if self.prefix:
-            candidates.insert(0, self.prefix + text)
-        for candidate in candidates:
-            if candidate in self._members:
-                return candidate
-        lowered = {name.lower(): name for name in self._members}
-        for candidate in candidates:
-            found = lowered.get(candidate.lower())
-            if found is not None:
-                return found
-        return None
+        root_names: dict[str, str] = {}
+        for name in self._names:
+            if not name.startswith(self.prefix):
+                continue
+            rest = name[len(self.prefix) :]
+            if "/" in rest:
+                continue
+            root_names[rest.lower()] = name
+        return root_names.get(text.lower())
 
-    def _read_bytes(self, relative: str) -> bytes:
-        member = self._member_for(relative)
+    def _read_bytes(self, filename: str) -> bytes:
+        member = self._root_member(filename)
         if member is None:
-            raise PackageError(f"{self.path} 里找不到文件: {relative}")
+            raise PackageError(
+                f"{self.path} 里找不到根目录文件: {filename}"
+                "（只支持与 manifest.json 同目录的文件）"
+            )
         try:
             with self._open_zip() as archive:
                 return archive.read(self._members[member])
         except (KeyError, OSError, zipfile.BadZipFile) as exc:
-            raise PackageError(f"读取 {self.path}:{relative} 失败: {exc}") from exc
+            raise PackageError(f"读取 {self.path}:{filename} 失败: {exc}") from exc
 
     # ------------------------------------------------------------------ 对外
 
-    def read_text(self, relative: str | None) -> str | None:
-        """读取包内文本文件；``relative`` 为 None 时返回 None。"""
-        if relative is None:
+    def read_text(self, filename: str | None) -> str | None:
+        """读取包根目录下的文本文件；``filename`` 为 None 时返回 None。"""
+        if filename is None:
             return None
-        return decode_bytes(self._read_bytes(relative))
+        return decode_bytes(self._read_bytes(filename))
 
     def readme_text(self) -> str | None:
         return self.read_text(self.manifest.readme)

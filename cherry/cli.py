@@ -54,7 +54,7 @@ from .store import (  # noqa: E402
     search_packages,
     uninstall,
 )
-from .util import read_text, safe_join  # noqa: E402
+from .util import read_text, root_file  # noqa: E402
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -161,11 +161,11 @@ def _print_info(
     _print_default_info(manifest, readme)
 
 
-def _read_package_text(package_path: Path, relative: str | None) -> str | None:
-    if relative is None:
+def _read_package_text(package_path: Path, filename: str | None) -> str | None:
+    if filename is None:
         return None
-    target = safe_join(package_path, relative)
-    if not target.is_file():
+    target = root_file(package_path, filename)
+    if target is None:
         return None
     return read_text(target)
 

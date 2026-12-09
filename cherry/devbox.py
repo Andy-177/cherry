@@ -10,7 +10,7 @@ from .config import CherryPaths
 from .errors import CherryError
 from .installer import extract_archive
 from .package import PackageArchive
-from .util import pushd
+from .util import pushd, root_file
 
 
 def _split_package(args: Sequence[str]) -> tuple[list[str], Path]:
@@ -48,7 +48,12 @@ def devbox(args: Sequence[str], paths: CherryPaths) -> int:
             print("该软件包没有配方")
             return 1
         package_root = extract_archive(archive, paths)
-        devkit_args = [command, manifest.recipe, *options]
+        recipe = root_file(package_root, manifest.recipe)
+        if recipe is None:
+            raise CherryError(
+                f"找不到配方文件（只支持与 manifest.json 同目录的文件）: {manifest.recipe}"
+            )
+        devkit_args = [command, recipe.name, *options]
         with pushd(package_root):
             return dkb.devkit(devkit_args)
 

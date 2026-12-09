@@ -32,6 +32,7 @@ from cherry.store import (  # noqa: E402
     search_packages,
     uninstall,
 )
+from cherry.util import root_file  # noqa: E402
 
 SYSTEM = dkb.system()
 
@@ -58,6 +59,7 @@ def make_files(manifest: dict, *, env: bool = True, install: bool = True) -> dic
         "manifest.json": json.dumps(manifest, ensure_ascii=False).encode("utf-8"),
         "readme.txt": b"readme text",
         "License.txt": b"MIT",
+        "script/readme.txt": b"nested readme",
         f"softwares/{SYSTEM}/main.bat": b"@echo off\r\necho main\r\n",
         f"softwares/{SYSTEM}/tool.bat": b"@echo off\r\necho tool\r\n",
     }
@@ -139,6 +141,20 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(parsed.to_dict()["vcode"], 3)
 
 
+class UtilTests(BaseCase):
+    def test_root_file_is_literal_filename(self) -> None:
+        (self.temp / "readme.txt").write_text("root", encoding="utf-8")
+        script = self.temp / "script"
+        script.mkdir()
+        (script / "readme.txt").write_text("nested", encoding="utf-8")
+
+        self.assertEqual(root_file(self.temp, "readme.txt"), self.temp / "readme.txt")
+        self.assertIsNone(root_file(self.temp, "script/readme.txt"))
+        self.assertIsNone(root_file(self.temp, "script\\readme.txt"))
+        self.assertIsNone(root_file(self.temp, "../readme.txt"))
+        self.assertIsNone(root_file(self.temp, "missing.txt"))
+
+
 class RefTests(unittest.TestCase):
     def test_forms(self) -> None:
         self.assertEqual(parse_ref("name").name, "name")
@@ -174,6 +190,18 @@ class ArchiveTests(BaseCase):
         self.assertEqual(archive.prefix, "example/")
         self.assertEqual(archive.read_text("readme.txt"), "readme text")
 
+    def test_readme_field_is_not_a_path(self) -> None:
+        path = make_package(self.temp, manifest(readme="script/readme.txt"))
+        archive = PackageArchive(path)
+        with self.assertRaises(PackageError):
+            archive.readme_text()
+
+    def test_read_text_ignores_nested_files(self) -> None:
+        path = make_package(self.temp, manifest())
+        archive = PackageArchive(path)
+        with self.assertRaises(PackageError):
+            archive.read_text("script/readme.txt")
+
     def test_bad_chy_magic(self) -> None:
         path = self.temp / "bad.chy"
         path.write_bytes(b"not a zip")
@@ -193,10 +221,12 @@ class InstallTests(BaseCase):
         self.assertTrue((target / "readme.txt").is_file())
         self.assertTrue((target / "License.txt").is_file())
         self.assertFalse((target / "softwares").exists())
+        self.assertFalse((target / "script").exists())
 
         stored = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(stored["packer"], "install.lua")
-        self.assertEqual(stored["env"], "env.lua")
+        self.assertEqual(stored, manifest())
+        self.assertNotIn("packer", stored)
+        self.assertNotIn("env", stored)
 
         packages = installed_packages(self.paths)
         self.assertEqual(len(packages), 1)
@@ -262,6 +292,13 @@ class InstallTests(BaseCase):
         latest = resolve_one(self.paths, parse_ref("example"))
         self.assertEqual(latest.version, "1.0.0")
         self.assertEqual(latest.vcode, 10)
+
+    def test_recipe_field_is_not_a_path(self) -> None:
+        package = self.temp / "bad-recipe.zip"
+        write_zip(package, make_files(manifest(recipe="script/recipe.json")))
+        with self.assertRaises(InstallError):
+            self.install(package)
+        self.assertEqual(installed_packages(self.paths), [])
 
     def test_uninstall(self) -> None:
         self.install(make_package(self.temp, manifest()))

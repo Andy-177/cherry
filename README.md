@@ -219,6 +219,9 @@ example.zip
 安装。包内即使自带 `software/` 也不可信：执行 `install.lua` 之前 cherry 会先删除
 它，必须由 `packer()` 重新生成。
 
+安装进 store 时，只有包根目录下的**文件**和 `software/` 目录会被复制；`softwares/`
+等其它子目录一律不会进入 store。
+
 ### manifest.json
 
 `manifest.json` 是软件包的元数据，必填 `name`、`author`、`version`、`vcode`，
@@ -244,9 +247,9 @@ example.zip
 | `version` | 是 | string | 版本号，仅用于展示和安装到 `store/<author>/<name>/<version>/` |
 | `vcode` | 是 | int | 数字版本号，越大越新，是判断新旧的唯一依据 |
 | `desc` | 否 | string | 一句话描述，默认空字符串 |
-| `readme` | 否 | string / null | readme 文件名，相对包根目录 |
-| `license` | 否 | string / null | 许可证文件名，安装时打印并请求同意 |
-| `recipe` | 否 | string / null | devkit 配方名；非空时安装前先执行它 |
+| `readme` | 否 | string / null | readme 文件名，必须与 `manifest.json` 同目录 |
+| `license` | 否 | string / null | 许可证文件名，必须与 `manifest.json` 同目录 |
+| `recipe` | 否 | string / null | devkit 配方文件名，必须与 `manifest.json` 同目录 |
 
 校验规则：
 
@@ -254,7 +257,11 @@ example.zip
   也不能包含 `:`、`@`、NUL，或等于 `.` / `..`；
 * `desc` 必须是字符串（`null` 视为空字符串）；
 * `readme` / `license` / `recipe` 必须是字符串或 `null`，空字符串视为 `null`；
+  这些字段只接受与 `manifest.json` 同目录的文件名，不会把 `/`、`\` 当路径解析；
 * `vcode` 必须提供且是整数（布尔值不算）。
+
+例如包根目录下有 `script/readme.txt`，把 `readme` 写成 `script/readme.txt` 不会
+读取子目录里的文件，而是把整个 `script/readme.txt` 当作一个文件名查找。
 
 同一个 `author@name` 下：
 
@@ -262,17 +269,8 @@ example.zip
 * `vcode` 重复同样会拒绝安装；
 * `author` 或 `name` 不同就算不同的软件包，各自的 `version` / `vcode` 互不影响。
 
-安装成功后，store 里的 `manifest.json` 会补上两个字段：
-
-```json
-{
-    "packer": "install.lua",
-    "env": "env.lua"
-}
-```
-
-`packer` 固定为 `install.lua`；`env` 仅在包里存在 `env.lua` 时写入。`vcode` 会
-原样保留在 store 的 manifest 里。
+安装成功后，store 里的 `manifest.json` 是原样复制的，不会额外写入 `packer`、
+`env` 之类的字段。
 
 ### install.lua
 
@@ -302,8 +300,11 @@ end
 ```
 
 执行顺序是：先删除包内已有的 `software/`，再运行 `install.lua`。因此 `software/`
-只能由 `packer()`（或脚本自己）重新生成。安装时 `softwares/`、`.devkit`、
-`.dkcache`、`__pycache__`、`.git` 都不会被复制进 store。
+只能由 `packer()`（或脚本自己）重新生成。
+
+`install()` 落库时只复制包根目录下的文件和 `software/` 目录；`softwares/`、
+`.devkit`、`.dkcache`、`__pycache__`、`.git` 以及任何其它子目录都不会被复制进
+store。
 
 ### env.lua
 
@@ -346,7 +347,8 @@ main("bin/main.exe")
 5. 若 `recipe` 非空，在包根目录执行内置 devkit 的对应配方；
 6. 删除包内已有的 `software/`；
 7. 执行 `install.lua`，由 `packer()` 生成 `software/`，由 `install()` 落库；
-8. 把包根目录复制进 store，写入补充后的 `manifest.json`，然后原子改名到最终目录。
+8. 把包根目录下的文件和 `software/` 目录复制进 store（`manifest.json` 原样保留），
+   然后原子改名到最终目录。
 
 安装输出示例：
 
@@ -406,8 +408,9 @@ recipe 的日志输出
                 └── readme.txt
 ```
 
-store 里的 `manifest.json` 带有 `packer` 和 `env` 字段；`softwares/` 等构建期
-目录不会保留。卸载时会删除对应版本目录，并顺手清理变空的作者/软件名目录。
+store 里只保留包根目录下的文件和 `software/`；`manifest.json` 原样复制，不会
+补写 `packer` / `env` 字段，`softwares/` 等构建期目录也不会保留。卸载时会删除
+对应版本目录，并顺手清理变空的作者/软件名目录。
 
 ## 使用已安装的软件包
 
