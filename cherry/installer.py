@@ -103,12 +103,7 @@ def _check_duplicates(paths: CherryPaths, manifest: Manifest) -> None:
                 f"同一个 author@name 下版本号已存在: {manifest.full_name}"
             )
         existing = package.manifest
-        if (
-            manifest.has_vcode
-            and existing is not None
-            and existing.has_vcode
-            and existing.vcode == manifest.vcode
-        ):
+        if existing is not None and existing.vcode == manifest.vcode:
             raise InstallError(
                 f"同一个 author@name 下 vcode 已存在: {manifest.vcode} "
                 f"({package.full_name} 与 {manifest.version})"

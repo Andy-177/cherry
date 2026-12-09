@@ -89,6 +89,7 @@ def manifest(**overrides) -> dict:
         "name": "example",
         "author": "examplea",
         "version": "1.0.0",
+        "vcode": 0,
         "desc": "This is an example",
         "readme": "readme.txt",
         "license": "License.txt",
@@ -116,21 +117,26 @@ class BaseCase(unittest.TestCase):
 class ManifestTests(unittest.TestCase):
     def test_required_fields(self) -> None:
         with self.assertRaises(ManifestError):
-            parse_manifest({"name": "x", "version": "1"})
+            parse_manifest({"name": "x", "version": "1", "vcode": 0})
         with self.assertRaises(ManifestError):
-            parse_manifest({"name": "x", "author": "a", "version": 1})
+            parse_manifest({"name": "x", "author": "a", "version": 1, "vcode": 0})
+        with self.assertRaises(ManifestError):
+            parse_manifest({"name": "x", "author": "a", "version": "1"})
+
+    def test_required_vcode(self) -> None:
+        for value in (None, True, False, "1", 1.5, [1]):
+            with self.assertRaises(ManifestError):
+                parse_manifest({"name": "x", "author": "a", "version": "1", "vcode": value})
 
     def test_optional_defaults(self) -> None:
-        parsed = parse_manifest({"name": "x", "author": "a", "version": "1"})
+        parsed = parse_manifest({"name": "x", "author": "a", "version": "1", "vcode": 0})
         self.assertEqual(parsed.desc, "")
         self.assertIsNone(parsed.readme)
-        self.assertEqual(parsed.vcode, 0)
-        self.assertFalse(parsed.has_vcode)
 
-    def test_explicit_vcode(self) -> None:
+    def test_vcode_kept_in_dict(self) -> None:
         parsed = parse_manifest({"name": "x", "author": "a", "version": "1", "vcode": 3})
         self.assertEqual(parsed.vcode, 3)
-        self.assertTrue(parsed.has_vcode)
+        self.assertEqual(parsed.to_dict()["vcode"], 3)
 
 
 class RefTests(unittest.TestCase):
@@ -211,10 +217,26 @@ class InstallTests(BaseCase):
         with self.assertRaises(InstallError):
             self.install(second)
 
-    def test_missing_vcode_is_not_duplicate(self) -> None:
-        self.install(make_package(self.temp, manifest()))
+    def test_missing_vcode_rejected(self) -> None:
+        data = manifest()
+        data.pop("vcode")
+        package = self.temp / "novcode.zip"
+        write_zip(package, make_files(data))
+        with self.assertRaises(ManifestError):
+            self.install(package)
+        self.assertEqual(installed_packages(self.paths), [])
+
+    def test_duplicate_version_with_different_vcode_rejected(self) -> None:
+        self.install(make_package(self.temp, manifest(version="1.0.0", vcode=1)))
         second = self.temp / "second.zip"
-        write_zip(second, make_files(manifest(version="2.0.0")))
+        write_zip(second, make_files(manifest(version="1.0.0", vcode=2)))
+        with self.assertRaises(InstallError):
+            self.install(second)
+
+    def test_same_vcode_different_package_allowed(self) -> None:
+        self.install(make_package(self.temp, manifest(name="one", vcode=7)))
+        second = self.temp / "second.zip"
+        write_zip(second, make_files(manifest(name="two", vcode=7)))
         self.install(second)
         self.assertEqual(len(installed_packages(self.paths)), 2)
 
@@ -229,6 +251,17 @@ class InstallTests(BaseCase):
         self.assertEqual(latest.version, "2.0.0")
         self.assertEqual(len(resolve_many(self.paths, parse_ref("examplea@example"))), 2)
         self.assertEqual(search_packages(self.paths, "@examplea")[0].author, "examplea")
+
+    def test_latest_uses_vcode_only(self) -> None:
+        older_version = make_package(self.temp, manifest(version="1.0.0", vcode=10))
+        newer_version = self.temp / "newer-version.zip"
+        write_zip(newer_version, make_files(manifest(version="9.9.9", vcode=1)))
+        self.install(older_version)
+        self.install(newer_version)
+
+        latest = resolve_one(self.paths, parse_ref("example"))
+        self.assertEqual(latest.version, "1.0.0")
+        self.assertEqual(latest.vcode, 10)
 
     def test_uninstall(self) -> None:
         self.install(make_package(self.temp, manifest()))

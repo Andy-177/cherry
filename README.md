@@ -144,9 +144,9 @@ cherry --version
 | `author@name:version` | 完整包名，精确到版本 |
 | `@author` | 该作者的所有软件包，**只用于搜索** |
 
-“最新”的判定顺序是：`vcode` 更大者更新；`vcode` 相同时按版本号里的数字段比较，
-最后按版本字符串比较。`run` / `exec` / `shell` 取单个最新包；`uninstall` 会删除
-匹配到的全部版本。
+“最新”完全由 `vcode` 判定：`vcode` 更大者更新，与 `version` 字符串无关。
+`version` 只负责展示、拼包名和决定 store 里的目录名。`run` / `exec` / `shell`
+取单个 `vcode` 最大的包；`uninstall` 会删除匹配到的全部版本。
 
 ```powershell
 cherry run example                     # 最新版本
@@ -221,18 +221,19 @@ example.zip
 
 ### manifest.json
 
-`manifest.json` 是软件包的元数据，必填 `name`、`author`、`version`，其余字段可选：
+`manifest.json` 是软件包的元数据，必填 `name`、`author`、`version`、`vcode`，
+其余字段可选：
 
 ```json
 {
     "name": "example",
     "author": "examplea",
     "version": "1.0.0",
+    "vcode": 0,
     "desc": "This is an example",
     "readme": "readme.txt",
     "license": "License.txt",
-    "recipe": null,
-    "vcode": 0
+    "recipe": null
 }
 ```
 
@@ -240,12 +241,12 @@ example.zip
 | --- | --- | --- | --- |
 | `name` | 是 | string | 软件名，安装到 `store/<author>/<name>/` |
 | `author` | 是 | string | 作者名，安装到 `store/<author>/` |
-| `version` | 是 | string | 版本号，安装到 `store/<author>/<name>/<version>/` |
+| `version` | 是 | string | 版本号，仅用于展示和安装到 `store/<author>/<name>/<version>/` |
+| `vcode` | 是 | int | 数字版本号，越大越新，是判断新旧的唯一依据 |
 | `desc` | 否 | string | 一句话描述，默认空字符串 |
 | `readme` | 否 | string / null | readme 文件名，相对包根目录 |
 | `license` | 否 | string / null | 许可证文件名，安装时打印并请求同意 |
 | `recipe` | 否 | string / null | devkit 配方名；非空时安装前先执行它 |
-| `vcode` | 否 | int | 数字版本号，越大越新，默认 `0` |
 
 校验规则：
 
@@ -253,13 +254,13 @@ example.zip
   也不能包含 `:`、`@`、NUL，或等于 `.` / `..`；
 * `desc` 必须是字符串（`null` 视为空字符串）；
 * `readme` / `license` / `recipe` 必须是字符串或 `null`，空字符串视为 `null`；
-* `vcode` 必须是整数（布尔值不算）。
+* `vcode` 必须提供且是整数（布尔值不算）。
 
 同一个 `author@name` 下：
 
 * `version` 重复会拒绝安装；
-* 双方都显式写了 `vcode` 且值相同时会拒绝安装；
-* 未写 `vcode` 的包不参与上述重复判断，因此可以并存多个版本。
+* `vcode` 重复同样会拒绝安装；
+* `author` 或 `name` 不同就算不同的软件包，各自的 `version` / `vcode` 互不影响。
 
 安装成功后，store 里的 `manifest.json` 会补上两个字段：
 
@@ -270,8 +271,8 @@ example.zip
 }
 ```
 
-`packer` 固定为 `install.lua`；`env` 仅在包里存在 `env.lua` 时写入。原始 `vcode`
-只有当初写过时才会保留。
+`packer` 固定为 `install.lua`；`env` 仅在包里存在 `env.lua` 时写入。`vcode` 会
+原样保留在 store 的 manifest 里。
 
 ### install.lua
 

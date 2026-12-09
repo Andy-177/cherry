@@ -1,13 +1,15 @@
 """``manifest.json`` 的读取与校验。
 
-一个 cherry 软件包的 manifest 至少包含 ``name``、``author``、``version``；
-其余字段均可选：
+一个 cherry 软件包的 manifest 必须包含 ``name``、``author``、``version``、
+``vcode``；其余字段可选：
 
 * ``desc``    一句话描述；
 * ``readme``  readme 文件名；
 * ``license`` 许可证文件名；
-* ``recipe``  devkit 配方文件名（null 表示没有配方）；
-* ``vcode``   数字版本号，越大越新，同一个 author@name 下不可重复。
+* ``recipe``  devkit 配方文件名（null 表示没有配方）。
+
+``version`` 只用于展示和 store 目录名；``vcode`` 是判断新旧的唯一依据，同一个
+``author@name`` 下 ``version`` 和 ``vcode`` 都不能重复。
 """
 
 from __future__ import annotations
@@ -28,11 +30,11 @@ class Manifest:
     name: str
     author: str
     version: str
+    vcode: int
     desc: str = ""
     readme: str | None = None
     license: str | None = None
     recipe: str | None = None
-    vcode: int = 0
     raw: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -45,23 +47,17 @@ class Manifest:
         """``author@name``。"""
         return f"{self.author}@{self.name}"
 
-    @property
-    def has_vcode(self) -> bool:
-        """manifest 里是否显式写了 ``vcode``。"""
-        return "vcode" in self.raw
-
     def to_dict(self, *, packer: str | None = None, env: str | None = None) -> dict[str, Any]:
         """返回写回磁盘用的字典；可补上 ``packer`` / ``env`` 字段。"""
         data = dict(self.raw)
         data["name"] = self.name
         data["author"] = self.author
         data["version"] = self.version
+        data["vcode"] = self.vcode
         data["desc"] = self.desc
         data["readme"] = self.readme
         data["license"] = self.license
         data["recipe"] = self.recipe
-        if "vcode" in self.raw:
-            data["vcode"] = self.vcode
         if packer is not None:
             data["packer"] = packer
         if env is not None:
@@ -113,11 +109,9 @@ def parse_manifest(raw: Any, where: str = "manifest.json") -> Manifest:
     license_name = _optional_str(raw, "license", where)
     recipe = _optional_str(raw, "recipe", where)
 
-    vcode = raw.get("vcode", 0)
-    if vcode is None:
-        vcode = 0
+    vcode = raw.get("vcode")
     if isinstance(vcode, bool) or not isinstance(vcode, int):
-        raise ManifestError(f"{where}: 字段 'vcode' 必须是整数")
+        raise ManifestError(f"{where}: 字段 'vcode' 必须提供且为整数")
 
     return Manifest(
         name=name,

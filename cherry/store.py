@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -66,13 +65,9 @@ class InstalledPackage:
         return self.path / "software"
 
 
-def _version_key(version: str) -> tuple[int, ...]:
-    numbers = [int(part) for part in re.findall(r"\d+", version)]
-    return tuple(numbers) if numbers else (0,)
-
-
 def _sort_key(package: InstalledPackage):
-    return (package.vcode, _version_key(package.version), package.version.lower())
+    """新旧只由 vcode 决定。"""
+    return package.vcode
 
 
 def parse_ref(text: str) -> Ref:
