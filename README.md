@@ -56,6 +56,50 @@ python -m cherry --version
 模块版依赖 `loguru`、`dulwich`、`littledl`、`prompt_toolkit`、`lupa`，由 pip 自动
 安装；包入口内置 loguru 垫片，缺 loguru 也能运行。
 
+### 构建独立可执行文件（可选）
+
+PyInstaller 只用于打包，不写进 `requirements.txt`，单独装进 venv：
+
+```text
+python -m venv venv
+venv\Scripts\pip.exe install -r requirements.txt
+venv\Scripts\pip.exe install pyinstaller
+```
+
+在仓库根目录执行（Windows，产物在 `dist\cherry\`）：
+
+```text
+venv\Scripts\pyinstaller.exe -D -c -n cherry -y --clean -p . -p cherry --collect-submodules devkit --exclude-module cherry.devkit --collect-binaries lupa --hidden-import lupa.lua54 --copy-metadata littledl --collect-binaries dulwich --hidden-import win32_setctime --hidden-import colorama --hidden-import colorama.win32 --hidden-import colorama.winterm --hidden-import h2 --hidden-import httpcore._async.http2 --hidden-import httpcore._sync.http2 --hidden-import anyio._backends._asyncio --exclude-module dulwich.tests --exclude-module tkinter --distpath dist --workpath build\pyinstaller --specpath build\pyinstaller cherry\__main__.py
+```
+
+打包后直接使用：
+
+```text
+dist\cherry\cherry.exe --version
+dist\cherry\cherry.exe install example.zip
+dist\cherry\cherry.exe run example
+```
+
+`-D` 产出多文件目录（启动快，推荐）；把 `-D` 换成 `-F` 会得到单文件
+`dist\cherry.exe`，首次启动需要先解压到临时目录，速度会慢一些。
+
+关键参数：
+
+* `-p . -p cherry`：让分析器找到 `cherry` 包和内置的 `devkit`（位于
+  `cherry/devkit/`）；
+* `--collect-submodules devkit --exclude-module cherry.devkit`：把内置 devkit 以
+  顶层 `devkit` 收集，并排除重复的 `cherry.devkit` 别名，避免同一份源码被收集两次
+  而丢失子模块；
+* `--collect-binaries lupa --hidden-import lupa.lua54`：lupa 在运行时按包目录内容
+  动态选择 Lua 扩展，PyInstaller 静态分析发现不了，必须手动收集；
+* `--copy-metadata littledl`、`--collect-binaries dulwich` 及后面的
+  `--hidden-import`：内置 devkit 的下载、克隆与 HTTP 能力所需；
+* `--exclude-module dulwich.tests --exclude-module tkinter`：排除用不到的模块，
+  减小体积。
+
+入口用 `cherry\__main__.py`（只做 `from cherry.cli import main`）；不要把带相对
+导入的 `cherry\cli.py` 直接当顶层脚本入口。
+
 ## 命令
 
 ```text
