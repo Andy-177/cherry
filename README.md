@@ -1,50 +1,153 @@
 # cherry
 
-cherry 是 [devkit](./devkit) 的超集：它保留 devkit 的全部能力，并在其上提供
-软件包安装、环境隔离与软件库管理。
+cherry 是 [devkit](./devkit) 的超集：它保留 devkit 的全部能力，并在其上提供软件包
+安装、环境隔离与软件库管理。软件包用 `manifest.json` 描述，用 `install.lua` 打包、
+用 `env.lua` 配置运行环境，安装结果统一落在 `cherry_path` 下的软件库（store）里。
+
+cherry 本体是纯 Python 脚本，不安装也能直接运行；想用 `cherry` 命令或
+`import cherry` 时，可以安装仓库里的 `chpymodule/`。
+
+## 运行要求
+
+* Python 3.10+（已在 3.13 验证）
+* `lupa` — 执行 `install.lua` / `env.lua` / `chconfig.lua` 必需
+* `dulwich`、`littledl`、`prompt_toolkit` — 内置 devkit 在克隆、下载、交互场景下使用
+* `loguru` — 可选，缺省会自动降级为内置日志
+
+`requirements.txt` 已锁定上述运行依赖：
+
+```text
+dulwich==1.2.17
+littledl==1.0.0
+prompt_toolkit==3.0.53
+lupa==2.8
+```
+
+## 安装
+
+### 裸脚本方式（无需安装）
+
+```powershell
+python -m pip install -r requirements.txt
+python cherry/cli.py --version
+python cherry/cli.py install example.zip
+python cherry/cli.py run example
+```
+
+也可以用模块方式启动同一套源码：
+
+```powershell
+python -m cherry --version
+python -m cherry install example.zip
+```
+
+### 安装为 Python 模块（可选）
+
+`chpymodule/` 是一个空壳工程，构建时把仓库根的 `cherry/` 整个包（含内置
+`devkit/`）同步进 `src/cherry/`，产出一个可 `pip install` 的 `cherry`：
+
+```text
+python chpymodule/sync.py            # 手动同步（构建时也会自动执行）
+python -m pip install ./chpymodule   # 安装后得到 cherry 命令
+cherry --version
+python -m cherry --version
+```
+
+模块版依赖 `loguru`、`dulwich`、`littledl`、`prompt_toolkit`、`lupa`，由 pip 自动
+安装；包入口内置 loguru 垫片，缺 loguru 也能运行。
+
+## 命令
+
+```text
+cherry install <包.zip|包.chy>            # 安装软件包
+cherry uninstall <包名>                   # 卸载软件包
+cherry run <包名> [参数...]               # 运行 env.lua 声明的主程序
+cherry shell <包名> <命令...>             # 在软件包环境中执行 shell 命令
+cherry sh <包名> <命令...>                # shell 的别名
+cherry exec <包名> <程序> [参数...]       # 执行 software/ 下的指定程序
+cherry list                              # 列出已安装软件包
+cherry list search <关键词>               # 搜索已安装软件包
+cherry list <关键词>                      # 同上（省略 search 也可）
+cherry info <包名> [--readme|--license]   # 查看已安装软件包信息
+cherry cat <包.zip|包.chy> [--readme|--license]  # 查看未安装软件包信息
+cherry devkit <devkit 参数...>            # 直接调用内置 devkit
+cherry devbox <命令> <包.zip|包.chy>      # 解包并执行包里的 devkit 配方
+cherry --version
+```
+
+| 命令 | 说明 |
+| --- | --- |
+| `install` | 安装 `.zip` / `.chy` 软件包；`-y` / `-n` 非交互确认 |
+| `uninstall` | 卸载软件包；`-y` / `-n` 非交互确认 |
+| `run` | 运行 `env.lua` 里 `main()` 声明的主程序 |
+| `shell` / `sh` | 切到软件包的 `software/` 目录并执行一条 shell 命令 |
+| `exec` | 执行 `software/` 下指定的程序 |
+| `list` | 列出或搜索已安装软件包；`-ninfo` / `--no-info` 不显示 `desc` |
+| `info` | 查看已安装包；`--readme` 只看 readme，`--license` 只看许可证 |
+| `cat` | 查看未安装包，参数与 `info` 相同 |
+| `devkit` | 参数原样透传给 cherry 内置的 devkit |
+| `devbox` | 解包软件包，并用内置 devkit 执行它的配方 |
+
+### 包名规则
+
+所有涉及“包名”的命令都接受下列形式；未写版本时选择最新版本。
+
+| 形式 | 含义 |
+| --- | --- |
+| `name` | 软件名；若多个作者用了同名软件会报歧义 |
+| `name:version` | 指定软件名与版本号 |
+| `author@name` | 指定作者与软件名，匹配其所有版本 |
+| `author@name:version` | 完整包名，精确到版本 |
+| `@author` | 该作者的所有软件包，**只用于搜索** |
+
+“最新”的判定顺序是：`vcode` 更大者更新；`vcode` 相同时按版本号里的数字段比较，
+最后按版本字符串比较。`run` / `exec` / `shell` 取单个最新包；`uninstall` 会删除
+匹配到的全部版本。
+
+```powershell
+cherry run example                     # 最新版本
+cherry run examplea@example:1.0.0      # 精确版本
+cherry list search @examplea           # 搜索作者
+```
+
+### 交互确认与环境参数
+
+* `install` / `uninstall` 默认逐项询问 `y/n`；`-y` / `--yes` 自动确认，
+  `-n` / `--no` 自动取消。
+* `run` / `exec` / `shell` 支持 `--no-env` / `-nenv`：忽略 `env.lua` 里
+  `envconfig` 返回的环境变量，但仍然解析 `main`。参数可以写在命令任意位置。
 
 ## 快速开始
 
 ```powershell
-# 安装
-python -m pip install -r requirements.txt
-
-# 裸脚本方式运行
-python cherry/cli.py --version
 python cherry/cli.py install example.zip
 python cherry/cli.py run example
-
-# 或安装 chpymodule 后使用 cherry 命令
-python -m pip install ./chpymodule
-cherry --version
+python cherry/cli.py list
+python cherry/cli.py info example
+python cherry/cli.py uninstall example
 ```
 
-## 命令
+`chexample/example/` 是一个可直接打包的最小示例包；`chexample/store/` 是它安装后的
+目录样例。
 
-| 命令 | 说明 |
-| --- | --- |
-| `cherry install <包.zip\|包.chy>` | 安装软件包（`-y` / `-n` 非交互确认） |
-| `cherry uninstall <包名>` | 卸载软件包（`-y` / `-n` 非交互确认） |
-| `cherry run <包名> [参数...]` | 运行 `env.lua` 里声明的主程序 |
-| `cherry shell <包名> <命令>` / `cherry sh` | 在软件包环境中执行 shell 命令 |
-| `cherry exec <包名> <程序> [参数...]` | 执行 `software/` 下的指定程序 |
-| `cherry list [search <关键词>]` | 列出或搜索已安装软件包 |
-| `cherry info <包名> [--readme\|--license]` | 查看已安装软件包信息 |
-| `cherry cat <包.zip\|包.chy> [--readme\|--license]` | 查看未安装软件包信息 |
-| `cherry devkit <devkit 参数...>` | 直接调用内置 devkit |
-| `cherry devbox <devkit 命令> <包>` | 解包并执行包里的 devkit 配方 |
+## 软件包
 
-包名支持 `name`、`name:version`、`author@name`、`author@name:version`；省略版本
-时选择 `vcode` / 版本号最新的一个。`@author` 形式只用于 `list search`。
+### 文件格式
 
-`run` / `shell` / `exec` 支持 `--no-env` / `-nenv`：忽略 `env.lua` 中
-`envconfig` 返回的环境变量，但仍会解析 `main`。
+cherry 支持两种后缀，内容完全相同：
 
-## 软件包结构
+* `.zip` — 普通 zip 压缩包；
+* `.chy` — 在 zip 前面加 3 字节魔数 `63 68 79`（ASCII `chy`）。
 
-压缩包是平铺的，或者包含一个顶层目录：
+读取 `.chy` 时会检查并剥离 `chy` 魔数；后缀是 `.chy` 但缺少魔数会报错，带魔数的
+文件则一律按 `.chy` 处理。zip 解压带 zip-slip 防护，越界路径会被拒绝。
 
-```
+### 目录结构
+
+压缩包可以是**平铺**的，也可以包含**一个**顶层目录。包根目录里必须有
+`manifest.json`：
+
+```text
 example.zip
 ├── env.lua
 ├── install.lua
@@ -53,35 +156,266 @@ example.zip
 ├── readme.txt
 └── softwares/
     └── win_amd64/
+        ├── hi.txt
         └── ...
 ```
 
-`manifest.json` 必填 `name`、`author`、`version`，可选 `desc`、`readme`、
-`license`、`recipe`、`vcode`。同一个 `author@name` 下 `version` 或 `vcode`
-重复会被拒绝安装。
+也可以打成单顶层目录：
 
-- `recipe` 指定 devkit 配方，安装时先执行 `cherry devkit build <recipe>`。
-- `install.lua` 必须存在，使用 `packer(system)` 把 `softwares/<system>/`
-  的内容放进 `software/`，再调用 `install()` 写入 store。
-- `env.lua` 可选，使用 `envconfig(table)` 配置环境变量，`main(path)` 指定
-  主程序（相对 `software/`）。
-
-安装后的布局：
-
-```
-<cherry_path>/
-├── cache/<sha256>@<时间戳>/
-└── store/<author>/<name>/<version>/
-    ├── software/
+```text
+example.zip
+└── example/
     ├── env.lua
     ├── install.lua
     ├── manifest.json
     └── ...
 ```
 
-## 配置
+平铺和单顶层目录都支持；如果出现多个 `manifest.json` 且无法确定包根目录，会拒绝
+安装。包内即使自带 `software/` 也不可信：执行 `install.lua` 之前 cherry 会先删除
+它，必须由 `packer()` 重新生成。
 
-首次运行会在用户 HOME 下创建 `chconfig.lua`：
+### manifest.json
+
+`manifest.json` 是软件包的元数据，必填 `name`、`author`、`version`，其余字段可选：
+
+```json
+{
+    "name": "example",
+    "author": "examplea",
+    "version": "1.0.0",
+    "desc": "This is an example",
+    "readme": "readme.txt",
+    "license": "License.txt",
+    "recipe": null,
+    "vcode": 0
+}
+```
+
+| 字段 | 必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| `name` | 是 | string | 软件名，安装到 `store/<author>/<name>/` |
+| `author` | 是 | string | 作者名，安装到 `store/<author>/` |
+| `version` | 是 | string | 版本号，安装到 `store/<author>/<name>/<version>/` |
+| `desc` | 否 | string | 一句话描述，默认空字符串 |
+| `readme` | 否 | string / null | readme 文件名，相对包根目录 |
+| `license` | 否 | string / null | 许可证文件名，安装时打印并请求同意 |
+| `recipe` | 否 | string / null | devkit 配方名；非空时安装前先执行它 |
+| `vcode` | 否 | int | 数字版本号，越大越新，默认 `0` |
+
+校验规则：
+
+* `name` / `author` / `version` 必须是非空字符串，且不能包含路径分隔符 `/`、`\`，
+  也不能包含 `:`、`@`、NUL，或等于 `.` / `..`；
+* `desc` 必须是字符串（`null` 视为空字符串）；
+* `readme` / `license` / `recipe` 必须是字符串或 `null`，空字符串视为 `null`；
+* `vcode` 必须是整数（布尔值不算）。
+
+同一个 `author@name` 下：
+
+* `version` 重复会拒绝安装；
+* 双方都显式写了 `vcode` 且值相同时会拒绝安装；
+* 未写 `vcode` 的包不参与上述重复判断，因此可以并存多个版本。
+
+安装成功后，store 里的 `manifest.json` 会补上两个字段：
+
+```json
+{
+    "packer": "install.lua",
+    "env": "env.lua"
+}
+```
+
+`packer` 固定为 `install.lua`；`env` 仅在包里存在 `env.lua` 时写入。原始 `vcode`
+只有当初写过时才会保留。
+
+### install.lua
+
+每个包**必须**有 `install.lua`，且文件名不能改。它是标准 Lua 脚本，由 cherry 注入
+三个专属能力：
+
+| 函数 | 说明 |
+| --- | --- |
+| `pyeval(expr)` | 求值一个 Python 表达式并返回结果 |
+| `packer(system)` | 把 `softwares/<system>/` 的内容复制到 `software/` |
+| `install()` | 把当前包根目录安装进 store，只能调用一次 |
+
+`pyeval` 的命名空间包含完整 Python `builtins`，以及 `get_system_info()`（返回当前
+系统标识，如 `win_amd64`）。`packer` 会创建 `software/` 并合并复制指定系统目录；
+目录不存在会报错。`install()` 要求 `software/` 已存在，否则报错。
+
+示例：
+
+```lua
+local system = pyeval("get_system_info()")
+if system ~= "win_amd64" then
+    print("Only supports win_amd64")
+else
+    packer("win_amd64")
+    install()
+end
+```
+
+执行顺序是：先删除包内已有的 `software/`，再运行 `install.lua`。因此 `software/`
+只能由 `packer()`（或脚本自己）重新生成。安装时 `softwares/`、`.devkit`、
+`.dkcache`、`__pycache__`、`.git` 都不会被复制进 store。
+
+### env.lua
+
+`env.lua` 可选，文件名不能改，用于描述软件包的运行环境。它由 cherry 注入四个专属
+能力：
+
+| 函数 | 说明 |
+| --- | --- |
+| `pyeval(expr)` | 同 `install.lua`，求值 Python 表达式 |
+| `software()` | 返回当前包 `software/` 目录的绝对路径 |
+| `envconfig(table)` | 交出环境变量表，键值会被转换成字符串 |
+| `main(path)` | 声明主程序路径，**相对 `software/`** |
+
+```lua
+local env = {
+    aaa = software()
+}
+envconfig(env)
+main("bin/main.exe")
+```
+
+* `envconfig` 的值会转成字符串：`nil` → `""`，`true` / `false` → `"1"` / `"0"`，
+  其余用 `str()`；
+* 只要调用过 `envconfig`，`run` / `exec` / `shell` 启动的子进程环境会被这张表
+  **完全替换**（不再继承系统环境）；没调用时子进程继承系统环境；
+* `main` 指定的是相对 `software/` 的路径，`run` 会据此执行主程序；
+* `--no-env` / `-nenv` 只丢弃 `envconfig` 的结果，仍然会解析 `main`。
+
+`install.lua` 和 `env.lua` 共有的函数只有 `pyeval`：`packer` / `install` 只存在于
+安装阶段，`software` / `envconfig` / `main` 只存在于运行阶段。
+
+## 安装流程
+
+`cherry install <包>` 的完整过程：
+
+1. 读取并校验压缩包与 `manifest.json`，计算原始字节的 `sha256`；
+2. 打印 `desc`、`----------`、readme，询问“是否继续安装(y/n)”；
+3. 打印许可证（没有则打印 `No License`），询问“是否同意许可(y/n)”；
+4. 解压到 `<cherry_path>/cache/<sha256>@<时间戳>`；
+5. 若 `recipe` 非空，在包根目录执行内置 devkit 的对应配方；
+6. 删除包内已有的 `software/`；
+7. 执行 `install.lua`，由 `packer()` 生成 `software/`，由 `install()` 落库；
+8. 把包根目录复制进 store，写入补充后的 `manifest.json`，然后原子改名到最终目录。
+
+安装输出示例：
+
+```text
+This is an example
+----------
+This is an example!!!
+
+是否继续安装(y/n)
+y
+
+No License
+
+是否同意许可(y/n)
+y
+
+正在执行recipe.json
+recipe 的日志输出
+
+配方执行完毕
+
+执行install.lua
+设置软件结构中
+
+软件安装成功
+```
+
+取消安装会输出 `已取消安装`；卸载取消会输出 `已取消卸载`。
+
+### 缓存（cache）
+
+每次安装都会在缓存目录新建一个条目：
+
+```text
+<cherry_path>/cache/<sha256>@<时间戳>/
+```
+
+`sha256` 是压缩包原始字节（含 `.chy` 魔数）的摘要，时间戳用于区分同一包的多次
+安装。解压、配方构建、`install.lua` 都在这个目录里进行。
+
+### 软件库（store）
+
+安装完成的软件包按 `作者/软件名/版本号` 存放：
+
+```text
+<cherry_path>/
+├── cache/
+└── store/
+    └── <author>/
+        └── <name>/
+            └── <version>/
+                ├── software/          # packer() 生成的实际程序
+                ├── env.lua
+                ├── install.lua
+                ├── License.txt
+                ├── manifest.json
+                └── readme.txt
+```
+
+store 里的 `manifest.json` 带有 `packer` 和 `env` 字段；`softwares/` 等构建期
+目录不会保留。卸载时会删除对应版本目录，并顺手清理变空的作者/软件名目录。
+
+## 使用已安装的软件包
+
+### run
+
+运行 `env.lua` 里 `main()` 声明的主程序，并把后面的参数原样传给它：
+
+```powershell
+cherry run example
+cherry run example --help          # --help 传给软件包主程序
+cherry run examplea@example:1.0.0 arg1 arg2
+```
+
+当前工作目录是软件包的 `software/`。若 `env.lua` 调用了 `envconfig`，子进程环境被
+替换成该表；否则继承系统环境。若软件包没有 `env.lua`，或 `env.lua` 没有调用
+`main()`，`run` 会报错并提示没有设置主程序。
+
+### exec
+
+执行 `software/` 下指定的程序。程序路径可以是相对 `software/` 的路径，也可以是绝对
+路径：
+
+```powershell
+cherry exec example bin/tool.exe --version
+cherry exec example tool.bat x y
+```
+
+行为与 `run` 相同：cwd 为 `software/`，环境按 `env.lua` 处理，参数原样透传。
+
+### shell / sh
+
+把命令用空格拼接成一条 shell 字符串，在 `software/` 目录下执行：
+
+```powershell
+cherry shell example dir
+cherry shell example echo hello
+cherry sh example where python
+```
+
+由于走系统 shell，管道、重定向、`&&` 都可以使用。
+
+### 退出码
+
+| 码 | 含义 |
+| --- | --- |
+| `0` | 成功 |
+| `1` | cherry 自身报错（参数、manifest、安装、查询等） |
+| 子进程退出码 | `run` / `exec` / `shell` 透传被启动程序的退出码 |
+| `130` | Ctrl+C 中断 |
+
+## 配置：chconfig.lua
+
+首次运行会在用户 HOME 下创建配置文件 `~/chconfig.lua`：
 
 ```lua
 local config = {
@@ -90,18 +424,160 @@ local config = {
 chconfig(config)
 ```
 
-默认 `cherry_path` 是 `~/cherry`。测试时可用环境变量 `CHERRY_PATH` 直接指定
-根目录，或用 `CHERRY_CONFIG` 指定配置文件位置。
+`chconfig` 是配置脚本的专属函数，用来交出配置表；`pyeval` 用于求值 Python 表达式。
+`cherry_path` 是 cherry 的根目录，store 和 cache 都在它下面，默认是 `~/cherry`。
+
+可以改成任意路径：
+
+```lua
+local config = {
+    cherry_path = pyeval("__import__('pathlib').Path('D:/Cherry')")
+}
+chconfig(config)
+```
+
+相对路径会相对于配置文件所在目录解析。配置脚本与 `env.lua` / `install.lua` 互不
+通用，唯一的公共能力是 `pyeval`。
+
+### 环境变量覆盖
+
+测试或脚本可以直接用环境变量接管，不读取也不创建 `chconfig.lua`：
+
+| 变量 | 作用 |
+| --- | --- |
+| `CHERRY_PATH` | 直接指定 cherry 根目录 |
+| `CHERRY_CONFIG` | 指定 `chconfig.lua` 的位置 |
+
+```powershell
+$env:CHERRY_PATH = "D:\CherryTest"
+$env:CHERRY_CONFIG = "D:\CherryTest\chconfig.lua"
+```
+
+## 查询与输出
+
+### list / list search
+
+列出全部已安装软件包；`search` 后面跟关键词，或直接跟关键词也可以。匹配范围是
+软件名、作者名、`author@name`、`author@name:version`，`@author` 只匹配作者：
+
+```powershell
+cherry list
+cherry list search example
+cherry list search @examplea
+cherry list example
+cherry list -ninfo                 # 不显示 desc
+```
+
+输出示例：
+
+```text
+example
+author: examplea
+version: 1.0.0
+This is an example
+
+xxxxx
+author: xxxxxx
+version: 1.0.0
+xxxxxxxxxxxxxxxx
+```
+
+### info / cat
+
+`info` 查看已安装软件包，`cat` 查看未安装的 `.zip` / `.chy`，两者参数一致：
+
+```powershell
+cherry info example
+cherry info example --readme
+cherry info example --license
+
+cherry cat example.zip
+cherry cat example.zip --readme
+cherry cat example.zip --license
+```
+
+默认输出 `desc`、分隔线、readme：
+
+```text
+This is an example
+----------
+This is an example!!!
+```
+
+`--readme` 只输出 readme（没有则 `No Readme`），`--license` 只输出许可证（没有则
+`No License`）。
+
+### uninstall
+
+```powershell
+cherry uninstall example
+cherry uninstall examplea@example
+cherry uninstall example:1.0.0
+cherry uninstall example -y
+```
+
+`name` / `author@name` 会删除匹配到的所有版本（`name` 在多个作者下同名时会报歧义），
+`name:version` / `author@name:version` 只删指定版本。交互输出：
+
+```text
+将要卸载软件包，是否继续(y/n)
+y
+卸载完成
+```
+
+## cherry devkit 与 cherry devbox
+
+* `cherry devkit <参数...>` 把参数原样交给 cherry 内置的 devkit，等价于直接运行
+  内置的那一份 devkit；
+* `cherry devbox <命令> <包>` 用于**尚未安装**的软件包：它把包解压到 cache，然后
+  用内置 devkit 执行包 `manifest.json` 里 `recipe` 指定的配方。省略命令时默认
+  `build`；`recipe` 为 `null` 时提示“该软件包没有配方”并以非 0 退出。
+
+```powershell
+cherry devkit --version
+cherry devbox build example.zip
+```
+
+cherry 只负责解包、定位配方和透传参数；配方本身的内容仍由内置 devkit 解释执行。
+
+## 目录结构
+
+```text
+cherry/
+├── cherry/                  # cherry 源码（裸脚本与模块版共用）
+│   ├── cli.py               # 命令行入口
+│   ├── config.py            # chconfig.lua 与目录布局
+│   ├── devbox.py            # cherry devbox
+│   ├── dkb.py               # cherry 与 devkit 的唯一胶水层
+│   ├── env.py               # env.lua 执行
+│   ├── execute.py           # run / exec / shell
+│   ├── installer.py         # 安装流程、packer / install
+│   ├── lua.py               # lupa 运行时与 pyeval
+│   ├── manifest.py          # manifest.json 校验
+│   ├── package.py           # .zip / .chy 读取与解压
+│   ├── store.py             # 包名解析、查询、卸载
+│   └── devkit/              # 内置 devkit（由 sync_devkit.py 同步生成）
+├── chexample/               # 最小示例包与安装结果样例
+├── chpymodule/              # Python 模块版壳工程
+├── devkit/                  # devkit 本体（独立维护）
+├── test/                    # 单元测试
+├── requirements.txt
+├── sync_devkit.py           # devkit/devkit -> cherry/devkit 同步器
+└── README.md
+```
 
 ## 开发
 
 ```powershell
-# 把 devkit 源码同步进 cherry 包
+# 把 devkit 源码同步进 cherry 包（修改 devkit 后必须执行）
 python sync_devkit.py
 
-# 构建 Python 模块版（源码同步到 chpymodule/src/cherry）
+# 把 cherry 源码同步进 chpymodule/src/cherry（构建时也会自动执行）
 python chpymodule/sync.py
 
 # 运行测试
 python -m unittest discover -s test
 ```
+
+`cherry/devkit/` 是已提交的同步副本；`chpymodule/src/cherry/` 与
+`dkpymodule/src/devkit/` 被 `.gitignore` 忽略，由同步脚本生成。
