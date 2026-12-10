@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from cherry import dkb  # noqa: E402
+from cherry import dkb, install_tools  # noqa: E402
 from cherry.config import CherryPaths  # noqa: E402
 from cherry.devbox import devbox  # noqa: E402
 from cherry.errors import InstallError, ManifestError, PackageError, StoreError  # noqa: E402
@@ -339,6 +339,39 @@ class InstallTests(BaseCase):
                 self.install(package)
         self.assertEqual(installed_packages(self.paths), [])
 
+    def test_install_lua_asset_helpers(self) -> None:
+        install_lua = (
+            'dl("https://example.com/tool.zip")\n'
+            'unzip("tool.zip")\n'
+            'push("tool")\n'
+            'runshell({"echo", "hello"})\n'
+            f'packer("{SYSTEM}")\n'
+            "install()\n"
+        )
+        files = make_files(manifest(), install_lua=install_lua)
+        package = self.temp / "asset-helpers.zip"
+        write_zip(package, files)
+
+        with (
+            mock.patch(
+                "cherry.installer.install_tools.download", return_value=Path("tool.zip")
+            ) as download,
+            mock.patch(
+                "cherry.installer.install_tools.unzip", return_value=Path("tool")
+            ) as unzip,
+            mock.patch(
+                "cherry.installer.install_tools.push", return_value=Path("softwares/tool")
+            ) as push,
+            mock.patch("cherry.installer.install_tools.run_shell", return_value=0) as shell,
+        ):
+            target = self.install(package)
+
+        self.assertEqual(download.call_args.args[0], "https://example.com/tool.zip")
+        self.assertEqual(unzip.call_args.args[0], "tool.zip")
+        self.assertEqual(push.call_args.args[0], "tool")
+        self.assertEqual(shell.call_args.args[0], ["echo", "hello"])
+        self.assertTrue((target / "software" / "main.bat").is_file())
+
     def test_uninstall(self) -> None:
         self.install(make_package(self.temp, manifest()))
         packages = resolve_many(self.paths, parse_ref("example"))
@@ -379,6 +412,148 @@ class DevboxTests(BaseCase):
         self.assertEqual(code, 1)
         self.assertIn("该软件包没有配方", output.getvalue())
         devkit.assert_not_called()
+
+
+class InstallToolsTests(BaseCase):
+    def _cache(self) -> Path:
+        cache = self.temp / "cache"
+        cache.mkdir(parents=True, exist_ok=True)
+        return cache
+
+    def test_unzip_flat_uses_archive_stem(self) -> None:
+        cache = self._cache()
+        write_zip(cache / "tool.zip", {"a.txt": b"a", "sub/b.txt": b"b"})
+
+        with redirect_stdout(io.StringIO()) as output:
+            target = install_tools.unzip("tool.zip", cache)
+
+        self.assertEqual(target, cache / "tool")
+        self.assertEqual((target / "a.txt").read_bytes(), b"a")
+        self.assertEqual((target / "sub" / "b.txt").read_bytes(), b"b")
+        self.assertIn("正在解压tool.zip", output.getvalue())
+
+    def test_unzip_single_root_folder_is_hoisted(self) -> None:
+        cache = self._cache()
+        write_zip(cache / "tool.zip", {"bin/tool.exe": b"x"}, prefix="tool-main/")
+
+        with redirect_stdout(io.StringIO()):
+            target = install_tools.unzip("tool.zip", cache)
+
+        self.assertEqual(target, cache / "tool-main")
+        self.assertEqual((target / "bin" / "tool.exe").read_bytes(), b"x")
+        self.assertFalse((cache / "tool" / "tool-main").exists())
+
+    def test_unzip_rejects_path_escape(self) -> None:
+        cache = self._cache()
+        write_zip(cache / "bad.zip", {"../evil.txt": b"x"})
+
+        with redirect_stdout(io.StringIO()):
+            with self.assertRaises(InstallError):
+                install_tools.unzip("bad.zip", cache)
+        self.assertFalse((cache.parent / "evil.txt").exists())
+
+    def test_unzip_rejects_outside_cache(self) -> None:
+        cache = self._cache()
+        write_zip(cache / "tool.zip", {"a.txt": b"a"})
+
+        with self.assertRaises(InstallError):
+            install_tools.unzip("../tool.zip", cache)
+
+    def test_download_into_cache(self) -> None:
+        cache = self._cache()
+
+        def fake_download(url: str, **kwargs):
+            target = Path(kwargs["save_path"]) / kwargs["filename"]
+            target.write_bytes(b"data")
+            return target
+
+        with (
+            mock.patch("littledl.download_file_sync", side_effect=fake_download) as download,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            target = install_tools.download("https://example.com/tool.zip", cache)
+
+        self.assertEqual(target, cache / "tool.zip")
+        self.assertEqual(target.read_bytes(), b"data")
+        self.assertIn("正在下载tool.zip", output.getvalue())
+        self.assertFalse(download.call_args.kwargs["resume"])
+        self.assertIsNotNone(download.call_args.kwargs["progress_callback"])
+
+    def test_download_creates_cache_dir(self) -> None:
+        cache = self.temp / "missing" / "cache"
+
+        def fake_download(url: str, **kwargs):
+            target = Path(kwargs["save_path"]) / kwargs["filename"]
+            target.write_bytes(b"data")
+            return target
+
+        with (
+            mock.patch("littledl.download_file_sync", side_effect=fake_download),
+            redirect_stdout(io.StringIO()),
+        ):
+            target = install_tools.download("https://example.com/tool.zip", cache)
+
+        self.assertTrue(cache.is_dir())
+        self.assertEqual(target.read_bytes(), b"data")
+
+    def test_download_skips_existing_file(self) -> None:
+        cache = self._cache()
+        (cache / "tool.zip").write_bytes(b"old")
+
+        with (
+            mock.patch("littledl.download_file_sync") as download,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            target = install_tools.download("https://example.com/tool.zip", cache)
+
+        self.assertEqual(target.read_bytes(), b"old")
+        self.assertIn("跳过下载", output.getvalue())
+        download.assert_not_called()
+
+    def test_push_copies_folder_into_softwares(self) -> None:
+        cache = self._cache()
+        source = cache / "tool"
+        (source / "bin").mkdir(parents=True)
+        (source / "bin" / "tool.exe").write_bytes(b"bin")
+
+        target = install_tools.push("tool", cache, self.temp / "softwares")
+
+        self.assertEqual(target, self.temp / "softwares" / "tool")
+        self.assertEqual((target / "bin" / "tool.exe").read_bytes(), b"bin")
+        self.assertTrue((source / "bin" / "tool.exe").is_file())
+
+    def test_push_accepts_absolute_path_inside_cache(self) -> None:
+        cache = self._cache()
+        source = cache / "tool"
+        source.mkdir()
+        (source / "tool.exe").write_bytes(b"bin")
+
+        target = install_tools.push(str(source), cache, self.temp / "softwares")
+
+        self.assertEqual(target, self.temp / "softwares" / "tool")
+        self.assertEqual((target / "tool.exe").read_bytes(), b"bin")
+
+    def test_runshell_uses_cache_as_cwd(self) -> None:
+        cache = self._cache()
+        completed = mock.Mock(returncode=0)
+
+        with mock.patch("cherry.install_tools.subprocess.run", return_value=completed) as run:
+            code = install_tools.run_shell(["echo", "hello"], cache)
+
+        self.assertEqual(code, 0)
+        run.assert_called_once_with("echo hello", cwd=str(cache), shell=True)
+
+    def test_runshell_failure_raises(self) -> None:
+        cache = self._cache()
+        completed = mock.Mock(returncode=1)
+
+        with mock.patch("cherry.install_tools.subprocess.run", return_value=completed):
+            with self.assertRaises(InstallError):
+                install_tools.run_shell(["false"], cache)
+
+    def test_runshell_rejects_nested_commands(self) -> None:
+        with self.assertRaises(InstallError):
+            install_tools.run_shell([["echo", "hello"], ["echo", "world"]], self._cache())
 
 
 class ExecuteTests(BaseCase):

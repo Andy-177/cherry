@@ -9,10 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import dkb
+from . import dkb, install_tools
 from .config import CherryPaths
 from .errors import CherryError, InstallError
-from .lua import run_script
+from .lua import lua_sequence, run_script
 from .manifest import Manifest
 from .package import PackageArchive
 from .store import installed_packages
@@ -30,6 +30,28 @@ class InstallContext:
     installed_path: Path | None = None
 
     # ------------------------------------------------------------ Lua 专属函数
+
+    @property
+    def cache_dir(self) -> Path:
+        """包内用于存放下载/解压产物的 cache 目录。"""
+        return self.package_root / "cache"
+
+    def dl(self, url: Any) -> str:
+        """下载文件到包内的 ``cache/``，返回本地路径。"""
+        return str(install_tools.download(url, self.cache_dir))
+
+    def unzip(self, name: Any) -> str:
+        """解压 ``cache/`` 下的 zip，返回解压后的目录。"""
+        return str(install_tools.unzip(name, self.cache_dir))
+
+    def push(self, folder: Any) -> str:
+        """把 ``cache/`` 下的文件夹复制到 ``softwares/``，返回目标路径。"""
+        target = install_tools.push(folder, self.cache_dir, self.package_root / "softwares")
+        return str(target)
+
+    def runshell(self, command: Any) -> int:
+        """在 ``cache/`` 里执行一条 shell 命令。"""
+        return install_tools.run_shell(lua_sequence(command), self.cache_dir)
 
     def packer(self, system: Any) -> None:
         """把 ``softwares/<system>`` 里的内容复制到 ``software``。"""
@@ -209,6 +231,10 @@ def install_package(
             namespace=namespace,
             globals_={
                 "dkrun": context.dkrun,
+                "dl": context.dl,
+                "unzip": context.unzip,
+                "push": context.push,
+                "runshell": context.runshell,
                 "packer": context.packer,
                 "install": context.install,
             },

@@ -42,6 +42,19 @@ def table_to_dict(table: Any) -> dict[str, Any]:
     return converted if isinstance(converted, dict) else {}
 
 
+def lua_sequence(value: Any) -> list[Any]:
+    """把 Lua 数组转换成 Python 列表；字符串/字节串当作单元素列表。"""
+    if value is None:
+        return []
+    if isinstance(value, (str, bytes)):
+        return [value]
+    if type(value).__module__.startswith("lupa") and hasattr(value, "values"):
+        return [lua_to_python(item) for item in value.values()]
+    if isinstance(value, (list, tuple)):
+        return [lua_to_python(item) for item in value]
+    return [value]
+
+
 def env_value_to_str(value: Any) -> str:
     """把 Lua 值转换成环境变量字符串。"""
     if value is None:

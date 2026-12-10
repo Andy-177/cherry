@@ -273,11 +273,15 @@ example.zip
 ### install.lua
 
 每个包**必须**有 `install.lua`，且文件名不能改。它是标准 Lua 脚本，由 cherry 注入
-四个专属能力：
+八个专属能力：
 
 | 函数 | 说明 |
 | --- | --- |
 | `pyeval(expr)` | 求值一个 Python 表达式并返回结果 |
+| `dl(url)` | 下载文件到包内 `cache/` |
+| `unzip(file)` | 解压 `cache/` 下的 zip，自动决定解压目录 |
+| `push(folder)` | 把 `cache/<folder>/` 复制到 `softwares/<folder>/` |
+| `runshell(command)` | 在 `cache/` 里执行一条 shell 命令 |
 | `dkrun(recipe)` | 用内置 devkit 执行包根目录下的配方文件 |
 | `packer(system)` | 把 `softwares/<system>/` 的内容复制到 `software/` |
 | `install()` | 把当前包根目录安装进 store，只能调用一次 |
@@ -288,10 +292,31 @@ example.zip
 `packer` 会创建 `software/` 并合并复制指定系统目录；目录不存在会报错。`install()`
 要求 `software/` 已存在，否则报错。
 
+`dl` / `unzip` / `push` / `runshell` 是 devkit 配方能力的简化版，由 cherry 自己实现，
+**不依赖 devkit**。它们只接受最简单的参数：`dl` 不能指定系统，`unzip` 不能指定
+`system` / `extract`，`runshell` 只能执行单条命令。需要完整配方能力时请使用
+`dkrun()`。
+
+* `dl(url)` 把文件下载到包根目录的 `cache/`，文件名从链接推导；目录不存在会自动
+  创建。下载时显示进度条，并打印 `正在下载<文件名>`。
+* `unzip(file)` 只解压 `cache/` 里的 zip，并自动选择目标目录：
+  - 压缩包内部是平铺的（类似 cherry 包）时，解压到与压缩包同名的文件夹，例如
+    `tool.zip` -> `cache/tool/`；
+  - 第一层只有一个文件夹、且同级没有其它文件或文件夹时，直接把该文件夹提取到
+    cache 下，例如 `tool-main/...` -> `cache/tool-main/...`；
+  - 其它情况同样解压到与压缩包同名的文件夹。
+  解压时显示进度条，并打印 `正在解压<文件名>`；返回解压后的目录路径。
+* `push(folder)` 把 `cache/` 下的文件夹连同内容复制到 `softwares/<folder>/`，
+  之后可以交给 `packer()`。`folder` 可以是文件夹名，也可以是 `unzip()` 返回的
+  路径。示例：`push(unzip("tool.zip"))`。
+* `runshell(command)` 在 `cache/` 里执行一条 shell 命令，例如
+  `runshell({"echo", "hello"})`；命令退出码非 0 会让安装失败。
+
 示例：
 
 ```lua
-dkrun("recipe.json")
+dl("https://example.com/win_amd64.zip")
+push(unzip("win_amd64.zip"))
 
 local system = pyeval("get_system_info()")
 if system ~= "win_amd64" then
@@ -302,12 +327,20 @@ else
 end
 ```
 
+如果需要完整配方，也可以继续使用：
+
+```lua
+dkrun("recipe.json")
+packer("win_amd64")
+install()
+```
+
 执行顺序是：先删除包内已有的 `software/`，再运行 `install.lua`。因此 `software/`
 只能由 `packer()`（或脚本自己）重新生成。
 
-`install()` 落库时只复制包根目录下的文件和 `software/` 目录；`softwares/`、
-`.devkit`、`.dkcache`、`__pycache__`、`.git` 以及任何其它子目录都不会被复制进
-store。
+`install()` 落库时只复制包根目录下的文件和 `software/` 目录；`cache/`、
+`softwares/`、`.devkit`、`.dkcache`、`__pycache__`、`.git` 以及任何其它子目录都
+不会被复制进 store。
 
 ### env.lua
 
@@ -336,8 +369,9 @@ main("bin/main.exe")
 * `main` 指定的是相对 `software/` 的路径，`run` 会据此执行主程序；
 * `--no-env` / `-nenv` 只丢弃 `envconfig` 的结果，仍然会解析 `main`。
 
-`install.lua` 和 `env.lua` 共有的函数只有 `pyeval`：`dkrun` / `packer` / `install`
-只存在于安装阶段，`software` / `envconfig` / `main` 只存在于运行阶段。
+`install.lua` 和 `env.lua` 共有的函数只有 `pyeval`：`dl` / `unzip` / `push` /
+`runshell` / `dkrun` / `packer` / `install` 只存在于安装阶段，`software` /
+`envconfig` / `main` 只存在于运行阶段。
 
 ## 安装流程
 
@@ -348,8 +382,8 @@ main("bin/main.exe")
 3. 打印许可证（没有则打印 `No License`），询问“是否同意许可(y/n)”；
 4. 解压到 `<cherry_path>/cache/<sha256>@<时间戳>`；
 5. 删除包内已有的 `software/`；
-6. 执行 `install.lua`；脚本可调用 `dkrun()` 执行配方、由 `packer()` 生成
-   `software/`、由 `install()` 落库；
+6. 执行 `install.lua`；脚本可用 `dl()` / `unzip()` / `push()` 处理包内 `cache/`，
+   用 `dkrun()` 执行配方，由 `packer()` 生成 `software/`，由 `install()` 落库；
 7. 把包根目录下的文件和 `software/` 目录复制进 store（`manifest.json` 原样保留），
    然后原子改名到最终目录。
 
@@ -391,6 +425,10 @@ recipe 的日志输出
 
 `sha256` 是压缩包原始字节（含 `.chy` 魔数）的摘要，时间戳用于区分同一包的多次
 安装。解压、配方构建、`install.lua` 都在这个目录里进行。
+
+`install.lua` 里的 `dl()` 和 `unzip()` 使用的是**包根目录下**的 `cache/`（例如
+`<cherry_path>/cache/<sha256>@<时间戳>/cache/`），不会写进上面的全局缓存根目录。
+这个 `cache/` 是安装期的临时目录，不会进入 store。
 
 ### 软件库（store）
 
@@ -604,10 +642,12 @@ cherry/
 │   ├── dkb.py               # cherry 与 devkit 的唯一胶水层
 │   ├── env.py               # env.lua 执行
 │   ├── execute.py           # run / exec / shell
-│   ├── installer.py         # 安装流程、packer / install
+│   ├── installer.py         # 安装流程、install.lua 专属函数
+│   ├── install_tools.py     # dl / unzip / push / runshell
 │   ├── lua.py               # lupa 运行时与 pyeval
 │   ├── manifest.py          # manifest.json 校验
 │   ├── package.py           # .zip / .chy 读取与解压
+│   ├── progress.py          # 下载/解压进度条
 │   ├── store.py             # 包名解析、查询、卸载
 │   └── devkit/              # 内置 devkit（由 sync_devkit.py 同步生成）
 ├── chexample/               # 最小示例包与安装结果样例
