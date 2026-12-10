@@ -5,8 +5,7 @@
 
 * ``desc``    一句话描述；
 * ``readme``  readme 文件名；
-* ``license`` 许可证文件名；
-* ``recipe``  devkit 配方文件名（null 表示没有配方）。
+* ``license`` 许可证文件名。
 
 ``version`` 只用于展示和 store 目录名；``vcode`` 是判断新旧的唯一依据，同一个
 ``author@name`` 下 ``version`` 和 ``vcode`` 都不能重复。
@@ -34,7 +33,6 @@ class Manifest:
     desc: str = ""
     readme: str | None = None
     license: str | None = None
-    recipe: str | None = None
     raw: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -57,7 +55,6 @@ class Manifest:
         data["desc"] = self.desc
         data["readme"] = self.readme
         data["license"] = self.license
-        data["recipe"] = self.recipe
         return data
 
 
@@ -103,7 +100,6 @@ def parse_manifest(raw: Any, where: str = "manifest.json") -> Manifest:
 
     readme = _optional_str(raw, "readme", where)
     license_name = _optional_str(raw, "license", where)
-    recipe = _optional_str(raw, "recipe", where)
 
     vcode = raw.get("vcode")
     if isinstance(vcode, bool) or not isinstance(vcode, int):
@@ -116,7 +112,6 @@ def parse_manifest(raw: Any, where: str = "manifest.json") -> Manifest:
         desc=desc,
         readme=readme,
         license=license_name,
-        recipe=recipe,
         vcode=vcode,
         raw=dict(raw),
     )

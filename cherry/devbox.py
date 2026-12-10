@@ -29,32 +29,50 @@ def _split_package(args: Sequence[str]) -> tuple[list[str], Path]:
     return rest, package
 
 
+def _extract_recipe_option(args: Sequence[str]) -> tuple[list[str], str]:
+    """从参数里取出 ``--recipe``，其余原样留给 devkit。"""
+    rest: list[str] = []
+    recipe = "recipe.json"
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg == "--recipe":
+            if index + 1 >= len(args):
+                raise CherryError("--recipe 需要一个配方文件名")
+            recipe = args[index + 1]
+            index += 2
+            continue
+        if arg.startswith("--recipe="):
+            recipe = arg.split("=", 1)[1]
+            index += 1
+            continue
+        rest.append(arg)
+        index += 1
+    return rest, recipe
+
+
 def devbox(args: Sequence[str], paths: CherryPaths) -> int:
     """执行 ``devbox`` 子命令，返回 devkit 的退出码。"""
     rest, package_path = _split_package(list(args))
     if rest and rest[0] == "--":
         rest = rest[1:]
+    rest, recipe_name = _extract_recipe_option(rest)
+    if not recipe_name.strip():
+        raise CherryError("配方文件名不能为空")
 
     archive = PackageArchive(package_path)
-    manifest = archive.manifest
 
     command = rest[0] if rest else "build"
     options = rest[1:] if rest else []
 
     if command == "system":
-        devkit_args = [command, *options]
-    else:
-        if not manifest.recipe:
-            print("该软件包没有配方")
-            return 1
-        package_root = extract_archive(archive, paths)
-        recipe = root_file(package_root, manifest.recipe)
-        if recipe is None:
-            raise CherryError(
-                f"找不到配方文件（只支持与 manifest.json 同目录的文件）: {manifest.recipe}"
-            )
-        devkit_args = [command, recipe.name, *options]
-        with pushd(package_root):
-            return dkb.devkit(devkit_args)
+        return dkb.devkit([command, *options])
 
-    return dkb.devkit(devkit_args)
+    package_root = extract_archive(archive, paths)
+    recipe = root_file(package_root, recipe_name)
+    if recipe is None:
+        print("该软件包没有配方")
+        return 1
+    devkit_args = [command, recipe.name, *options]
+    with pushd(package_root):
+        return dkb.devkit(devkit_args)

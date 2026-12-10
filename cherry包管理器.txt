@@ -9,7 +9,6 @@ cherry包里有manifest.json，先看这个
     "desc":"This is an example",
     "readme":"readme.txt",
     "license":"License.txt",
-    "recipe":null,
     "vcode":0
 }
 name就是软件名
@@ -19,7 +18,7 @@ version是软件包的版本
 desc可选，是包的简单描述
 readme就是readme
 license是许可证，安装软件包的时候会打印许可证在终端里，要同意许可证(Y)后才能继续安装，也可也使用-y
-recipe就是devkit的配方，相当于安装时先执行 cherry devkit build 配方名 来将包处理好，然后再由install.lua安装
+devkit的配方不再写在manifest里，而是在install.lua里用 dkrun("recipe.json") 调用，cherry会使用内置devkit执行这个配方
 vcode全程versioncode，这个是数子类型，用来找出最新的软件包，这个序号越大越新，不可以重复，如果同一个author@name的vcode或version字段重复都会拒绝安装
 接下来是包脚本
 这里的打包和安装脚本是install.lua，下面是install.lua的内容
@@ -32,6 +31,8 @@ else
 end
 打包安装脚本的名字必须是install.lua，不能是其他名字
 可以看到其使用pyeval获取表达式返回的值，然后根据值判断是什么系统，这个packer是将softwares文件夹里的多个软件包中的一个打包到software文件夹
+
+如果安装前需要执行devkit配方，在install.lua里调用 dkrun("recipe.json") 即可，配方文件必须和manifest.json在同一目录
 假如文件结构是./softwares/win_amd64/hi.txt和./software，那么packer("win_amd64")就是把hi.txt移动到software里
 install是将处理好的software安装到store里，store的文件夹格式是 作者名/软件名/版本号/software，安装好的软件就在 作者名/软件名/版本号/software，而env.lua install.lua License.txt manifest.json readme.txt这些则会在 作者名/软件名/版本号 里
 下面是env.lua这个脚本，这个专门配置环境变量，同样这个脚本也必须叫env.lua
@@ -44,7 +45,7 @@ main("主程序相对于software文件夹的位置")
 当cherry使用这个软件的时候会执行这个lua，lua里面执行envconfig让python拿到里面的键值对，即key = value
 main是设置这个软件包的主程序，比如主程序是software\\bin\\main.exe，那么main就可以写成main("bin/main.exe")，cherry在执行这个lua时会获取到主程序的
 
-env.lua和install.lua虽然都是包脚本，但是env.lua和install.lua唯一都有的函数只有pyeval函数用于执行python表达式，其他函数是不通用的，比如env不能用packer()函数，因为那是安装器才能用的，同理install也无法找到software()这个函数，因为这是env专有的
+env.lua和install.lua虽然都是包脚本，但是env.lua和install.lua唯一都有的函数只有pyeval函数用于执行python表达式，其他函数是不通用的，比如env不能用packer()或dkrun()函数，因为那是安装器才能用的，同理install也无法找到software()这个函数，因为这是env专有的
 
 cherry默认会在用户的HOME目录创建chconfig.lua的cherry配置文件，里面的格式如下
 local config = {
@@ -54,7 +55,7 @@ chconfig(config)
 
 和env类似，执行chconfig函数后python也会拿到配置表，然后cherry_path自然就算cherry的默认文件夹了，也就是cherry文件夹默认是 ~/cherry ，上面的cherry配置和env以及install也是不通用的，当然pyeval除外，还是要靠表达式求值
 
-包的安装过程是这样，先提取软件包里的内容物到 cherry/cache/软件包sha256@时间戳 里，然后执行recipe字段里填写的配方，之后执行install.lua，最后安装进store后如果要使用执行env.lua获取并配置好环境变量后再使用
+包的安装过程是这样，先提取软件包里的内容物到 cherry/cache/软件包sha256@时间戳 里，然后执行install.lua；install.lua里调用dkrun时会执行对应配方，最后安装进store后如果要使用执行env.lua获取并配置好环境变量后再使用
 
 使用cherry install 软件包 安装软件包，软件包的后缀名为zip或者chy，chy格式就是zip包前面加上63 68 79这个16进制魔数而已
 cherry包的结构是平铺的，压缩包里的样子大概是下面这样
@@ -66,7 +67,7 @@ example.zip
 │  readme.txt
 如果预先有软件可以放softwares里，software文件夹不要创建，因为就算里面有software文件夹也会先删除，然后执行install.lua再生成software
 
-使用cherry devbox devkit指令 example.zip 相当于自动释放example这个软件包到cherry/cache并且使用内置devkit子命令执行软件包的recipe字段填写的devkit配方，比如cherry devbox build example.zip相当于执行devkit build recipe.json，当然如果recipe字段为null就会提示该软件包没有配方
+使用cherry devbox devkit指令 example.zip 相当于自动释放example这个软件包到cherry/cache并且使用内置devkit子命令执行软件包根目录下的devkit配方，默认配方文件名是recipe.json，比如cherry devbox build example.zip相当于执行devkit build recipe.json，可以用--recipe指定其它配方；找不到配方时会提示该软件包没有配方
 
 store文件夹在 cherry/store里
 

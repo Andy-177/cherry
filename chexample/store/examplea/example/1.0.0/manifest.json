@@ -5,8 +5,5 @@
     "vcode":0,
     "desc":"This is an example",
     "readme":"readme.txt",
-    "license":"License.txt",
-    "recipe":null,
-    "packer":"install.lua",
-    "env":"env.lua"
+    "license":"License.txt"
 }

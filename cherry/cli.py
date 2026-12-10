@@ -76,8 +76,11 @@ def build_parser() -> argparse.ArgumentParser:
     devbox = subparsers.add_parser(
         "devbox",
         add_help=False,
-        help="解包软件包并执行它的 devkit 配方",
-        description="解包软件包并执行它的 devkit 配方，例如 cherry devbox build example.zip",
+        help="解包软件包并执行根目录配方（默认 recipe.json）",
+        description=(
+            "解包软件包并执行根目录配方（默认 recipe.json），"
+            "例如 cherry devbox build example.zip --recipe custom.json"
+        ),
     )
     devbox.add_argument("devbox_args", nargs=argparse.REMAINDER)
 

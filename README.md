@@ -115,7 +115,7 @@ cherry list <关键词>                      # 同上（省略 search 也可）
 cherry info <包名> [--readme|--license]   # 查看已安装软件包信息
 cherry cat <包.zip|包.chy> [--readme|--license]  # 查看未安装软件包信息
 cherry devkit <devkit 参数...>            # 直接调用内置 devkit
-cherry devbox <命令> <包.zip|包.chy>      # 解包并执行包里的 devkit 配方
+cherry devbox <命令> <包.zip|包.chy> [--recipe 配方.json]  # 解包并执行 devkit 配方
 cherry --version
 ```
 
@@ -130,7 +130,7 @@ cherry --version
 | `info` | 查看已安装包；`--readme` 只看 readme，`--license` 只看许可证 |
 | `cat` | 查看未安装包，参数与 `info` 相同 |
 | `devkit` | 参数原样透传给 cherry 内置的 devkit |
-| `devbox` | 解包软件包，并用内置 devkit 执行它的配方 |
+| `devbox` | 解包软件包，并用内置 devkit 执行根目录配方；默认 `recipe.json` |
 
 ### 包名规则
 
@@ -235,8 +235,7 @@ example.zip
     "vcode": 0,
     "desc": "This is an example",
     "readme": "readme.txt",
-    "license": "License.txt",
-    "recipe": null
+    "license": "License.txt"
 }
 ```
 
@@ -249,14 +248,13 @@ example.zip
 | `desc` | 否 | string | 一句话描述，默认空字符串 |
 | `readme` | 否 | string / null | readme 文件名，必须与 `manifest.json` 同目录 |
 | `license` | 否 | string / null | 许可证文件名，必须与 `manifest.json` 同目录 |
-| `recipe` | 否 | string / null | devkit 配方文件名，必须与 `manifest.json` 同目录 |
 
 校验规则：
 
 * `name` / `author` / `version` 必须是非空字符串，且不能包含路径分隔符 `/`、`\`，
   也不能包含 `:`、`@`、NUL，或等于 `.` / `..`；
 * `desc` 必须是字符串（`null` 视为空字符串）；
-* `readme` / `license` / `recipe` 必须是字符串或 `null`，空字符串视为 `null`；
+* `readme` / `license` 必须是字符串或 `null`，空字符串视为 `null`；
   这些字段只接受与 `manifest.json` 同目录的文件名，不会把 `/`、`\` 当路径解析；
 * `vcode` 必须提供且是整数（布尔值不算）。
 
@@ -275,21 +273,26 @@ example.zip
 ### install.lua
 
 每个包**必须**有 `install.lua`，且文件名不能改。它是标准 Lua 脚本，由 cherry 注入
-三个专属能力：
+四个专属能力：
 
 | 函数 | 说明 |
 | --- | --- |
 | `pyeval(expr)` | 求值一个 Python 表达式并返回结果 |
+| `dkrun(recipe)` | 用内置 devkit 执行包根目录下的配方文件 |
 | `packer(system)` | 把 `softwares/<system>/` 的内容复制到 `software/` |
 | `install()` | 把当前包根目录安装进 store，只能调用一次 |
 
 `pyeval` 的命名空间包含完整 Python `builtins`，以及 `get_system_info()`（返回当前
-系统标识，如 `win_amd64`）。`packer` 会创建 `software/` 并合并复制指定系统目录；
-目录不存在会报错。`install()` 要求 `software/` 已存在，否则报错。
+系统标识，如 `win_amd64`）。`dkrun` 接收一个配方文件名（与 `manifest.json` 同目录），
+内部执行 `cherry devkit build <配方>`；配方不存在或退出码非 0 都会让安装失败。
+`packer` 会创建 `software/` 并合并复制指定系统目录；目录不存在会报错。`install()`
+要求 `software/` 已存在，否则报错。
 
 示例：
 
 ```lua
+dkrun("recipe.json")
+
 local system = pyeval("get_system_info()")
 if system ~= "win_amd64" then
     print("Only supports win_amd64")
@@ -333,8 +336,8 @@ main("bin/main.exe")
 * `main` 指定的是相对 `software/` 的路径，`run` 会据此执行主程序；
 * `--no-env` / `-nenv` 只丢弃 `envconfig` 的结果，仍然会解析 `main`。
 
-`install.lua` 和 `env.lua` 共有的函数只有 `pyeval`：`packer` / `install` 只存在于
-安装阶段，`software` / `envconfig` / `main` 只存在于运行阶段。
+`install.lua` 和 `env.lua` 共有的函数只有 `pyeval`：`dkrun` / `packer` / `install`
+只存在于安装阶段，`software` / `envconfig` / `main` 只存在于运行阶段。
 
 ## 安装流程
 
@@ -344,10 +347,10 @@ main("bin/main.exe")
 2. 打印 `desc`、`----------`、readme，询问“是否继续安装(y/n)”；
 3. 打印许可证（没有则打印 `No License`），询问“是否同意许可(y/n)”；
 4. 解压到 `<cherry_path>/cache/<sha256>@<时间戳>`；
-5. 若 `recipe` 非空，在包根目录执行内置 devkit 的对应配方；
-6. 删除包内已有的 `software/`；
-7. 执行 `install.lua`，由 `packer()` 生成 `software/`，由 `install()` 落库；
-8. 把包根目录下的文件和 `software/` 目录复制进 store（`manifest.json` 原样保留），
+5. 删除包内已有的 `software/`；
+6. 执行 `install.lua`；脚本可调用 `dkrun()` 执行配方、由 `packer()` 生成
+   `software/`、由 `install()` 落库；
+7. 把包根目录下的文件和 `software/` 目录复制进 store（`manifest.json` 原样保留），
    然后原子改名到最终目录。
 
 安装输出示例：
@@ -365,12 +368,12 @@ No License
 是否同意许可(y/n)
 y
 
+执行install.lua
 正在执行recipe.json
 recipe 的日志输出
 
 配方执行完毕
 
-执行install.lua
 设置软件结构中
 
 软件安装成功
@@ -578,12 +581,14 @@ y
 * `cherry devkit <参数...>` 把参数原样交给 cherry 内置的 devkit，等价于直接运行
   内置的那一份 devkit；
 * `cherry devbox <命令> <包>` 用于**尚未安装**的软件包：它把包解压到 cache，然后
-  用内置 devkit 执行包 `manifest.json` 里 `recipe` 指定的配方。省略命令时默认
-  `build`；`recipe` 为 `null` 时提示“该软件包没有配方”并以非 0 退出。
+  用内置 devkit 执行包根目录下的配方。省略命令时默认 `build`，默认配方文件名是
+  `recipe.json`；可以用 `--recipe <文件名>` 指定其它根目录配方。找不到配方时提示
+  “该软件包没有配方”并以非 0 退出。
 
 ```powershell
 cherry devkit --version
 cherry devbox build example.zip
+cherry devbox build example.zip --recipe custom.json
 ```
 
 cherry 只负责解包、定位配方和透传参数；配方本身的内容仍由内置 devkit 解释执行。

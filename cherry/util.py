@@ -57,9 +57,9 @@ def safe_join(root: Path, relative: str) -> Path:
 def root_file(root: Path, name: str) -> Path | None:
     """在 ``root`` 的直属文件里按字面文件名查找，不把 ``name`` 当路径。
 
-    ``manifest.json`` 里的 ``readme`` / ``license`` / ``recipe`` 只支持与
-    manifest 同目录的文件，所以 ``script/readme.txt`` 会被当成一个完整的文件名，
-    而不是子目录里的文件。
+    ``manifest.json`` 里的 ``readme`` / ``license`` 以及 ``dkrun`` 的配方文件名
+    只支持与 manifest 同目录的文件，所以 ``script/readme.txt`` 会被当成一个完整的
+    文件名，而不是子目录里的文件。
     """
     text = str(name).strip()
     if not text or text in {".", ".."}:

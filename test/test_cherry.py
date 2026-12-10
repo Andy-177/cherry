@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 
 from cherry import dkb  # noqa: E402
 from cherry.config import CherryPaths  # noqa: E402
+from cherry.devbox import devbox  # noqa: E402
 from cherry.errors import InstallError, ManifestError, PackageError, StoreError  # noqa: E402
 from cherry.execute import exec_program, run as run_package, shell as shell_package  # noqa: E402
 from cherry.installer import install_package  # noqa: E402
@@ -54,7 +55,13 @@ main("main.bat")
 """
 
 
-def make_files(manifest: dict, *, env: bool = True, install: bool = True) -> dict[str, bytes]:
+def make_files(
+    manifest: dict,
+    *,
+    env: bool = True,
+    install: bool = True,
+    install_lua: str | None = None,
+) -> dict[str, bytes]:
     files: dict[str, bytes] = {
         "manifest.json": json.dumps(manifest, ensure_ascii=False).encode("utf-8"),
         "readme.txt": b"readme text",
@@ -66,7 +73,9 @@ def make_files(manifest: dict, *, env: bool = True, install: bool = True) -> dic
     if env:
         files["env.lua"] = ENV_LUA.encode("utf-8")
     if install:
-        files["install.lua"] = INSTALL_LUA.encode("utf-8")
+        files["install.lua"] = (install_lua if install_lua is not None else INSTALL_LUA).encode(
+            "utf-8"
+        )
     return files
 
 
@@ -95,7 +104,6 @@ def manifest(**overrides) -> dict:
         "desc": "This is an example",
         "readme": "readme.txt",
         "license": "License.txt",
-        "recipe": None,
     }
     data.update(overrides)
     return data
@@ -293,11 +301,42 @@ class InstallTests(BaseCase):
         self.assertEqual(latest.version, "1.0.0")
         self.assertEqual(latest.vcode, 10)
 
-    def test_recipe_field_is_not_a_path(self) -> None:
+    def test_install_lua_dkrun_runs_recipe(self) -> None:
+        install_lua = f'dkrun("recipe.json")\npacker("{SYSTEM}")\ninstall()\n'
+        files = make_files(manifest(), install_lua=install_lua)
+        files["recipe.json"] = b"{}"
+        package = self.temp / "dkrun.zip"
+        write_zip(package, files)
+
+        with mock.patch("cherry.installer.dkb.devkit", return_value=0) as devkit:
+            target = self.install(package)
+
+        devkit.assert_called_once_with(["build", "recipe.json"])
+        self.assertTrue((target / "software" / "main.bat").is_file())
+
+    def test_dkrun_is_not_a_path(self) -> None:
+        install_lua = f'dkrun("script/recipe.json")\npacker("{SYSTEM}")\ninstall()\n'
+        files = make_files(manifest(), install_lua=install_lua)
+        files["script/recipe.json"] = b"{}"
         package = self.temp / "bad-recipe.zip"
-        write_zip(package, make_files(manifest(recipe="script/recipe.json")))
-        with self.assertRaises(InstallError):
-            self.install(package)
+        write_zip(package, files)
+
+        with mock.patch("cherry.installer.dkb.devkit", return_value=0) as devkit:
+            with self.assertRaises(InstallError):
+                self.install(package)
+        devkit.assert_not_called()
+        self.assertEqual(installed_packages(self.paths), [])
+
+    def test_dkrun_failure_aborts_install(self) -> None:
+        install_lua = f'dkrun("recipe.json")\npacker("{SYSTEM}")\ninstall()\n'
+        files = make_files(manifest(), install_lua=install_lua)
+        files["recipe.json"] = b"{}"
+        package = self.temp / "failed-recipe.zip"
+        write_zip(package, files)
+
+        with mock.patch("cherry.installer.dkb.devkit", return_value=1):
+            with self.assertRaises(InstallError):
+                self.install(package)
         self.assertEqual(installed_packages(self.paths), [])
 
     def test_uninstall(self) -> None:
@@ -306,6 +345,40 @@ class InstallTests(BaseCase):
         uninstall(self.paths, packages)
         self.assertEqual(installed_packages(self.paths), [])
         self.assertFalse((self.paths.store / "examplea").exists())
+
+
+class DevboxTests(BaseCase):
+    def _archive(self, name: str, files: dict[str, bytes] | None = None) -> Path:
+        package = self.temp / name
+        content = make_files(manifest(), env=False, install=False)
+        content.update(files or {})
+        write_zip(package, content)
+        return package
+
+    def test_default_recipe_is_recipe_json(self) -> None:
+        package = self._archive("devbox.zip", {"recipe.json": b"{}"})
+        with mock.patch("cherry.devbox.dkb.devkit", return_value=0) as devkit:
+            code = devbox(["build", str(package)], self.paths)
+
+        self.assertEqual(code, 0)
+        devkit.assert_called_once_with(["build", "recipe.json"])
+
+    def test_recipe_option_selects_root_file(self) -> None:
+        package = self._archive("devbox-custom.zip", {"custom.json": b"{}"})
+        with mock.patch("cherry.devbox.dkb.devkit", return_value=0) as devkit:
+            devbox(["build", str(package), "--recipe", "custom.json"], self.paths)
+
+        devkit.assert_called_once_with(["build", "custom.json"])
+
+    def test_missing_recipe_returns_nonzero(self) -> None:
+        package = self._archive("devbox-missing.zip")
+        with mock.patch("cherry.devbox.dkb.devkit", return_value=0) as devkit:
+            with redirect_stdout(io.StringIO()) as output:
+                code = devbox(["build", str(package)], self.paths)
+
+        self.assertEqual(code, 1)
+        self.assertIn("该软件包没有配方", output.getvalue())
+        devkit.assert_not_called()
 
 
 class ExecuteTests(BaseCase):

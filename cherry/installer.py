@@ -49,6 +49,24 @@ class InstallContext:
         except OSError as exc:
             raise InstallError(f"packer({name!r}) 复制失败: {exc}") from exc
 
+    def dkrun(self, recipe: Any) -> None:
+        """用内置 devkit 执行包根目录下的配方文件。"""
+        name = str(recipe).strip()
+        if not name:
+            raise InstallError("dkrun() 需要配方文件名")
+        print(f"正在执行{name}", flush=True)
+        try:
+            returncode = run_recipe(self.package_root, name)
+        except CherryError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise InstallError(f"执行配方 {name} 失败: {exc}") from exc
+        if returncode != 0:
+            raise InstallError(f"配方 {name} 执行失败（退出码 {returncode}）")
+        print()
+        print("配方执行完毕")
+        print()
+
     def install(self) -> None:
         """把当前包根目录安装进 store。"""
         if self.installed:
@@ -135,7 +153,8 @@ def extract_archive(archive: PackageArchive, paths: CherryPaths) -> Path:
         raise
 
 
-def _run_recipe(package_root: Path, recipe: str) -> int:
+def run_recipe(package_root: Path, recipe: str) -> int:
+    """在包根目录运行内置 devkit 的 ``build``，返回它的退出码。"""
     path = root_file(package_root, recipe)
     if path is None:
         raise InstallError(
@@ -172,20 +191,6 @@ def install_package(
 
     package_root = extract_archive(archive, paths)
 
-    if manifest.recipe:
-        print(f"正在执行{manifest.recipe}", flush=True)
-        try:
-            returncode = _run_recipe(package_root, manifest.recipe)
-        except CherryError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            raise InstallError(f"执行配方 {manifest.recipe} 失败: {exc}") from exc
-        if returncode != 0:
-            raise InstallError(f"配方 {manifest.recipe} 执行失败（退出码 {returncode}）")
-        print()
-        print("配方执行完毕")
-        print()
-
     script = package_root / "install.lua"
     if not script.is_file():
         raise InstallError(f"软件包里没有 install.lua: {package_root}")
@@ -203,6 +208,7 @@ def install_package(
             script,
             namespace=namespace,
             globals_={
+                "dkrun": context.dkrun,
                 "packer": context.packer,
                 "install": context.install,
             },
