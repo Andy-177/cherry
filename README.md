@@ -298,10 +298,13 @@ example.zip
 `packer` 会创建 `software/` 并合并复制指定系统目录；目录不存在会报错。`install()`
 要求 `software/` 已存在，否则报错。
 
-`dl` / `unzip` / `push` / `copy` / `runshell` 是 devkit 配方能力的简化版，由 cherry
-自己实现，**不依赖 devkit**。它们只接受最简单的参数：`dl` 不能指定系统，`unzip`
+`dl` / `unzip` / `push` / `runshell` 是 devkit 配方能力的简化版，由 cherry 自己
+实现，**不依赖 devkit**。它们只接受最简单的参数：`dl` 不能指定系统，`unzip`
 不能指定 `system` / `extract`，`runshell` 只能执行单条命令。需要完整配方能力时请
 使用 `dkrun()`。
+
+`copy` **不是** devkit 配方能力，而是 cherry 为安装脚本额外提供的文件复制助手，
+不对应任何 devkit 配方字段。
 
 * `dl(url)` 把文件下载到包根目录的 `cache/`，文件名从链接推导；目录不存在会自动
   创建。下载时显示进度条，并打印 `正在下载<文件名>`。
