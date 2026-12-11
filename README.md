@@ -278,7 +278,7 @@ example.zip
 ### install.lua
 
 每个包**必须**有 `install.lua`，且文件名不能改。它是标准 Lua 脚本，由 cherry 注入
-八个专属能力：
+九个专属能力：
 
 | 函数 | 说明 |
 | --- | --- |
@@ -286,6 +286,7 @@ example.zip
 | `dl(url)` | 下载文件到包内 `cache/` |
 | `unzip(file)` | 解压 `cache/` 下的 zip，自动决定解压目录 |
 | `push(folder)` | 把 `cache/<folder>/` 复制到 `softwares/<folder>/` |
+| `copy(source, target)` | 把 `cache/` 下的文件或文件夹复制到 `softwares/<target>/` |
 | `runshell(command)` | 在 `cache/` 里执行一条 shell 命令，并打印工作目录和命令 |
 | `dkrun(recipe)` | 用内置 devkit 执行包根目录下的配方文件 |
 | `packer(system)` | 把 `softwares/<system>/` 的内容复制到 `software/` |
@@ -297,10 +298,10 @@ example.zip
 `packer` 会创建 `software/` 并合并复制指定系统目录；目录不存在会报错。`install()`
 要求 `software/` 已存在，否则报错。
 
-`dl` / `unzip` / `push` / `runshell` 是 devkit 配方能力的简化版，由 cherry 自己实现，
-**不依赖 devkit**。它们只接受最简单的参数：`dl` 不能指定系统，`unzip` 不能指定
-`system` / `extract`，`runshell` 只能执行单条命令。需要完整配方能力时请使用
-`dkrun()`。
+`dl` / `unzip` / `push` / `copy` / `runshell` 是 devkit 配方能力的简化版，由 cherry
+自己实现，**不依赖 devkit**。它们只接受最简单的参数：`dl` 不能指定系统，`unzip`
+不能指定 `system` / `extract`，`runshell` 只能执行单条命令。需要完整配方能力时请
+使用 `dkrun()`。
 
 * `dl(url)` 把文件下载到包根目录的 `cache/`，文件名从链接推导；目录不存在会自动
   创建。下载时显示进度条，并打印 `正在下载<文件名>`。
@@ -314,6 +315,12 @@ example.zip
 * `push(folder)` 把 `cache/` 下的文件夹连同内容复制到 `softwares/<folder>/`，
   之后可以交给 `packer()`。`folder` 可以是文件夹名，也可以是 `unzip()` 返回的
   路径。示例：`push(unzip("tool.zip"))`。
+* `copy(source, target)` 把 `cache/` 下的文件或文件夹复制到 `softwares/<target>/`
+  里，并保留源文件/文件夹名。`source` 是以包内 `cache/` 为根的路径，`target` 是
+  `softwares/` 下的相对目录。例如
+  `copy("bin/example.exe", "win_amd64/bin")` 会把 `cache/bin/example.exe` 复制到
+  `softwares/win_amd64/bin/example.exe`。目标目录不存在会自动创建，同名目标会先
+  删除。
 * `runshell(command)` 在 `cache/` 里执行一条 shell 命令，例如
   `runshell({"echo", "hello"})`；执行前始终打印实际使用的工作目录和命令，
   命令退出码非 0 会让安装失败。
@@ -400,7 +407,7 @@ runshell(pyeval("__import__('pathlib').Path.home()"), {"echo", "hello"})
 上面的例子会在用户主目录执行 `echo hello`。
 
 `install.lua` / `env.lua` / `uninstall.lua` 共有的函数只有 `pyeval`：
-`dl` / `unzip` / `push` / `dkrun` / `packer` / `install` 只存在于安装阶段，
+`dl` / `unzip` / `push` / `copy` / `dkrun` / `packer` / `install` 只存在于安装阶段，
 `software` / `envconfig` / `main` 只存在于运行阶段。`runshell` 在安装和卸载阶段
 都存在，但签名不同：安装脚本是 `runshell(command)`，工作目录固定为包内 `cache/`；
 卸载脚本是 `runshell(cwd, command)`，必须自己指定工作目录。
@@ -414,8 +421,9 @@ runshell(pyeval("__import__('pathlib').Path.home()"), {"echo", "hello"})
 3. 打印许可证（没有则打印 `No License`），询问“是否同意许可(y/n)”；
 4. 解压到 `<cherry_path>/cache/<sha256>@<时间戳>`；
 5. 删除包内已有的 `software/`；
-6. 执行 `install.lua`；脚本可用 `dl()` / `unzip()` / `push()` 处理包内 `cache/`，
-   用 `dkrun()` 执行配方，由 `packer()` 生成 `software/`，由 `install()` 落库；
+6. 执行 `install.lua`；脚本可用 `dl()` / `unzip()` / `push()` / `copy()` 处理包内
+   `cache/`，用 `dkrun()` 执行配方，由 `packer()` 生成 `software/`，由 `install()`
+   落库；
 7. 把包根目录下的文件和 `software/` 目录复制进 store（`manifest.json` 原样保留），
    然后原子改名到最终目录。
 
@@ -689,7 +697,7 @@ cherry/
 │   ├── env.py               # env.lua 执行
 │   ├── execute.py           # run / exec / shell
 │   ├── installer.py         # 安装流程、install.lua 专属函数
-│   ├── install_tools.py     # dl / unzip / push / runshell
+│   ├── install_tools.py     # dl / unzip / push / copy / runshell
 │   ├── lua.py               # lupa 运行时与 pyeval
 │   ├── manifest.py          # manifest.json 校验
 │   ├── package.py           # .zip / .chy 读取与解压

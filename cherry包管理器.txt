@@ -36,8 +36,9 @@ end
 install.lua还可以用dl("下载链接")把文件下载到包里的cache文件夹，没有这个文件夹会自动创建，下载时会显示进度条并打印正在下载文件名
 用unzip("cache里的zip文件名")可以解压cache下的文件，默认自动决定解压目录：压缩包内部是平铺的会用压缩包文件名做解压后的文件夹名，如果第一层只有一个文件夹且同级没有其他文件或文件夹就直接把这个文件夹提取到cache下，解压时会显示进度条并打印正在解压文件名
 用push("文件夹")可以把cache下的文件夹连带里面文件推送到softwares文件夹，之后就能用packer打包
+用copy("以包内cache目录为根的路径","softwares里的相对路径")可以把cache下的文件或文件夹复制到softwares里，比如copy("bin\\example.exe","win_amd64\\bin")就是把cache/bin/example.exe复制到softwares/win_amd64/bin，目标目录不存在会自动创建，同名目标会先删除
 用runshell({"echo","hello"})可以在cache文件夹里执行一条shell命令，执行前会始终打印工作目录和命令，命令失败会让安装失败
-dl、unzip、push、runshell都是devkit配方功能的残疾版，由cherry自己实现，不依赖devkit；dl不能指定系统，unzip不能指定system和extract，runshell只能执行一条命令，需要完整功能时用dkrun执行配方
+dl、unzip、push、copy、runshell都是devkit配方功能的残疾版，由cherry自己实现，不依赖devkit；dl不能指定系统，unzip不能指定system和extract，runshell只能执行一条命令，需要完整功能时用dkrun执行配方
 假如文件结构是./softwares/win_amd64/hi.txt和./software，那么packer("win_amd64")就是把hi.txt移动到software里
 install是将处理好的software安装到store里，store的文件夹格式是 作者名/软件名/版本号/software，安装好的软件就在 作者名/软件名/版本号/software，而env.lua install.lua License.txt manifest.json readme.txt这些则会在 作者名/软件名/版本号 里，cache和softwares这些安装期文件夹不会进入store
 下面是env.lua这个脚本，这个专门配置环境变量，同样这个脚本也必须叫env.lua
@@ -65,7 +66,7 @@ chconfig(config)
 
 和env类似，执行chconfig函数后python也会拿到配置表，然后cherry_path自然就算cherry的默认文件夹了，也就是cherry文件夹默认是 ~/cherry ，上面的cherry配置和env以及install也是不通用的，当然pyeval除外，还是要靠表达式求值
 
-包的安装过程是这样，先提取软件包里的内容物到 cherry/cache/软件包sha256@时间戳 里，然后执行install.lua；install.lua里调用dl/unzip/push时会使用包里的cache文件夹，调用dkrun时会执行对应配方，最后由packer和install安装进store，如果要使用执行env.lua获取并配置好环境变量后再使用
+包的安装过程是这样，先提取软件包里的内容物到 cherry/cache/软件包sha256@时间戳 里，然后执行install.lua；install.lua里调用dl/unzip/push/copy时会使用包里的cache文件夹，调用dkrun时会执行对应配方，最后由packer和install安装进store，如果要使用执行env.lua获取并配置好环境变量后再使用
 
 使用cherry install 软件包 安装软件包，软件包的后缀名为zip或者chy，chy格式就是zip包前面加上63 68 79这个16进制魔数而已
 cherry包的结构是平铺的，压缩包里的样子大概是下面这样

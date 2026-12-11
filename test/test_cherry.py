@@ -379,6 +379,21 @@ class InstallTests(BaseCase):
         self.assertEqual(shell.call_args.args[0], ["echo", "hello"])
         self.assertTrue((target / "software" / "main.bat").is_file())
 
+    def test_install_lua_copy_helper(self) -> None:
+        install_lua = (
+            'copy("bin/example.exe", "win_amd64/bin")\n'
+            f'packer("{SYSTEM}")\n'
+            "install()\n"
+        )
+        files = make_files(manifest(), install_lua=install_lua)
+        files["cache/bin/example.exe"] = b"exe"
+        package = self.temp / "copy-helper.zip"
+        write_zip(package, files)
+
+        target = self.install(package)
+
+        self.assertEqual((target / "software" / "bin" / "example.exe").read_bytes(), b"exe")
+
     def _uninstall(self, ref: str = "example") -> str:
         output = io.StringIO()
         with redirect_stdout(output):
@@ -641,6 +656,43 @@ class InstallToolsTests(BaseCase):
 
         self.assertEqual(target, self.temp / "softwares" / "tool")
         self.assertEqual((target / "tool.exe").read_bytes(), b"bin")
+
+    def test_copy_file_into_softwares_dir(self) -> None:
+        cache = self._cache()
+        (cache / "bin").mkdir()
+        (cache / "bin" / "example.exe").write_bytes(b"exe")
+
+        target = install_tools.copy(
+            "bin\\example.exe", "win_amd64\\bin", cache, self.temp / "softwares"
+        )
+
+        expected = self.temp / "softwares" / "win_amd64" / "bin" / "example.exe"
+        self.assertEqual(target, expected.resolve())
+        self.assertEqual(target.read_bytes(), b"exe")
+        self.assertTrue((cache / "bin" / "example.exe").is_file())
+
+    def test_copy_folder_into_softwares_dir(self) -> None:
+        cache = self._cache()
+        source = cache / "tool"
+        (source / "bin").mkdir(parents=True)
+        (source / "bin" / "tool.exe").write_bytes(b"bin")
+
+        target = install_tools.copy("tool", "win_amd64/bin", cache, self.temp / "softwares")
+
+        expected = self.temp / "softwares" / "win_amd64" / "bin" / "tool"
+        self.assertEqual(target, expected.resolve())
+        self.assertEqual((target / "bin" / "tool.exe").read_bytes(), b"bin")
+
+    def test_copy_rejects_outside_paths(self) -> None:
+        cache = self._cache()
+        (cache / "tool.exe").write_bytes(b"bin")
+
+        with self.assertRaises(InstallError):
+            install_tools.copy("tool.exe", "../outside", cache, self.temp / "softwares")
+        with self.assertRaises(InstallError):
+            install_tools.copy(
+                str(self.temp / "outside.exe"), "win_amd64", cache, self.temp / "softwares"
+            )
 
     def test_runshell_uses_cache_as_cwd(self) -> None:
         cache = self._cache()

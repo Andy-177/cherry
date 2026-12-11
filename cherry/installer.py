@@ -49,6 +49,13 @@ class InstallContext:
         target = install_tools.push(folder, self.cache_dir, self.package_root / "softwares")
         return str(target)
 
+    def copy(self, source_name: Any, dest_rel: Any) -> str:
+        """把 ``cache/`` 下的文件或文件夹复制到 ``softwares/<dest_rel>``。"""
+        target = install_tools.copy(
+            source_name, dest_rel, self.cache_dir, self.package_root / "softwares"
+        )
+        return str(target)
+
     def runshell(self, command: Any) -> int:
         """在 ``cache/`` 里执行一条 shell 命令。"""
         return install_tools.run_shell(lua_sequence(command), self.cache_dir)
@@ -234,6 +241,7 @@ def install_package(
                 "dl": context.dl,
                 "unzip": context.unzip,
                 "push": context.push,
+                "copy": context.copy,
                 "runshell": context.runshell,
                 "packer": context.packer,
                 "install": context.install,

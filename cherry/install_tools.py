@@ -1,8 +1,9 @@
-"""``install.lua`` 的轻量构建助手：``dl`` / ``unzip`` / ``push`` / ``runshell``。
+"""``install.lua`` 的轻量构建助手：``dl`` / ``unzip`` / ``push`` / ``copy`` / ``runshell``。
 
 这些能力对应 devkit 配方里的一小部分字段，但**不依赖 devkit**：下载、解压、
 进度条和 shell 执行都由 cherry 自己实现。与配方不同，这里只接受最简单的一层
-参数，例如 ``dl(url)``、``unzip(file)``、``push(folder)``、``runshell(command)``。
+参数，例如 ``dl(url)``、``unzip(file)``、``push(folder)``、
+``copy(file, folder)``、``runshell(command)``。
 """
 
 from __future__ import annotations
@@ -120,6 +121,43 @@ def push(folder: Any, cache_dir: Path, softwares_dir: Path) -> Path:
         shutil.copytree(source, target)
     except OSError as exc:
         raise InstallError(f"push({source.name!r}) 复制失败: {exc}") from exc
+    return target
+
+
+def copy(source_name: Any, dest_rel: Any, cache_dir: Path, softwares_dir: Path) -> Path:
+    """把 cache 下的文件/文件夹复制到 ``softwares/<dest_rel>/...``。
+
+    例如 ``copy("bin\\example.exe", "win_amd64\\bin")`` 会把
+    ``<cache_dir>/bin/example.exe`` 复制到
+    ``<softwares_dir>/win_amd64/bin/example.exe``。
+    """
+    source = _cache_path(cache_dir, source_name, what="copy() 的源路径")
+    if not source.exists():
+        raise InstallError(f"copy() 找不到源: {source}")
+
+    dest_text = str(dest_rel).strip()
+    if not dest_text:
+        raise InstallError("copy() 的目标路径不能为空")
+    try:
+        dest_base = safe_join(softwares_dir, dest_text)
+    except PackageError as exc:
+        raise InstallError(f"copy() 的目标路径非法: {dest_text}") from exc
+    dest_base_resolved = dest_base.resolve()
+    if not is_within(dest_base_resolved, softwares_dir.resolve()):
+        raise InstallError(f"copy() 的目标路径必须位于 softwares 目录内: {dest_text}")
+
+    softwares_dir.mkdir(parents=True, exist_ok=True)
+    target = dest_base_resolved / source.name
+    try:
+        if target.exists():
+            _remove(target)
+        if source.is_dir():
+            shutil.copytree(source, target)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+    except OSError as exc:
+        raise InstallError(f"copy({source.name!r}) 复制失败: {exc}") from exc
     return target
 
 
