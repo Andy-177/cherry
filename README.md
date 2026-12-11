@@ -386,7 +386,8 @@ store。执行 `cherry uninstall` 时，cherry 会在删除版本目录**之前*
 
 `runshell` 和安装脚本里的不同：卸载脚本必须显式传入工作目录（`pyeval` 返回的
 `Path` 或字符串都可以），因为安装期的包内 `cache/` 此时已经不存在。相对路径按
-包根目录解析；`cwd` 不存在或命令退出码非 0 都会让卸载失败，版本目录不会被删除。
+包根目录解析；执行前会打印实际使用的工作目录和命令。`cwd` 不存在或命令退出码
+非 0 都会让卸载失败，版本目录不会被删除。
 
 ```lua
 runshell(pyeval("__import__('pathlib').Path.home()"), {"echo", "hello"})
@@ -641,6 +642,8 @@ cherry uninstall example -y
 将要卸载软件包，是否继续(y/n)
 y
 执行uninstall.lua
+工作目录: C:\Users\example
+执行命令: echo hello
 卸载完成
 ```
 

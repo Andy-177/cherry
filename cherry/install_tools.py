@@ -123,8 +123,11 @@ def push(folder: Any, cache_dir: Path, softwares_dir: Path) -> Path:
     return target
 
 
-def run_shell(command: Sequence[Any], cwd: Path) -> int:
-    """在 ``cwd`` 目录里执行一条 shell 命令，返回退出码。"""
+def run_shell(command: Sequence[Any], cwd: Path, *, show_command: bool = False) -> int:
+    """在 ``cwd`` 目录里执行一条 shell 命令，返回退出码。
+
+    ``show_command`` 为 True 时，打印实际使用的工作目录和命令。
+    """
     if isinstance(command, (str, bytes)):
         parts = [command]
     else:
@@ -135,6 +138,10 @@ def run_shell(command: Sequence[Any], cwd: Path) -> int:
         if isinstance(part, (dict, list, tuple)):
             raise InstallError("runshell() 只接受一层命令列表，例如 {\"echo\", \"hello\"}")
     line = " ".join(str(part) for part in parts)
+
+    if show_command:
+        print(f"工作目录: {cwd}", flush=True)
+        print(f"执行命令: {line}", flush=True)
 
     cwd.mkdir(parents=True, exist_ok=True)
     try:

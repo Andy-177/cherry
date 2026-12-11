@@ -44,7 +44,7 @@ def run_uninstall_script(package_root: Path | str) -> bool:
             )
         target = _resolve_cwd(cwd, root)
         try:
-            return run_shell(lua_sequence(command), target)
+            return run_shell(lua_sequence(command), target, show_command=True)
         except InstallError as exc:
             raise UninstallError(str(exc)) from exc
 

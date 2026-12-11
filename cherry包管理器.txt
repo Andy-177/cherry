@@ -54,7 +54,7 @@ env.lua和install.lua虽然都是包脚本，但是env.lua和install.lua唯一�
 
 uninstall.lua是可选的卸载脚本，文件名必须是uninstall.lua，安装时会和其他根文件一起进入store，执行cherry uninstall时会在删除软件包之前执行它，脚本失败会让卸载失败并保留软件包
 uninstall.lua里一般只用两个函数，pyeval和其他脚本一样，runshell需要传入工作目录和命令：runshell(cwd,command)，比如 runshell(pyeval("__import__('pathlib').Path.home()"),{"echo","hello"}) 就是在用户home目录执行echo hello
-runshell的cwd可以是pyeval返回的Path或字符串，相对路径按包根目录解析；cwd不存在或命令退出码非0都会让卸载失败，软件包不会被删除
+runshell的cwd可以是pyeval返回的Path或字符串，相对路径按包根目录解析；cwd不存在或命令退出码非0都会让卸载失败，软件包不会被删除；执行前会打印实际使用的工作目录和命令
 install.lua的runshell只有一个参数并且固定在工作目录为包里的cache，uninstall.lua的runshell必须显式给出cwd，这是两者不同的地方
 
 cherry默认会在用户的HOME目录创建chconfig.lua的cherry配置文件，里面的格式如下
@@ -124,6 +124,8 @@ No License
 将要卸载软件包，是否继续(y/n)
 y
 执行uninstall.lua
+工作目录: C:\Users\example
+执行命令: echo hello
 卸载完成
 
 安装软件包

@@ -378,9 +378,11 @@ class InstallTests(BaseCase):
         self.assertEqual(shell.call_args.args[0], ["echo", "hello"])
         self.assertTrue((target / "software" / "main.bat").is_file())
 
-    def _uninstall(self, ref: str = "example") -> None:
-        with redirect_stdout(io.StringIO()):
+    def _uninstall(self, ref: str = "example") -> str:
+        output = io.StringIO()
+        with redirect_stdout(output):
             uninstall(self.paths, resolve_many(self.paths, parse_ref(ref)))
+        return output.getvalue()
 
     def test_uninstall(self) -> None:
         self.install(make_package(self.temp, manifest()))
@@ -410,9 +412,11 @@ class InstallTests(BaseCase):
             return mock.Mock(returncode=0)
 
         with mock.patch("cherry.install_tools.subprocess.run", side_effect=fake_run) as run:
-            self._uninstall()
+            output = self._uninstall()
 
         run.assert_called_once_with("echo hello", cwd=expected_cwd, shell=True)
+        self.assertIn(f"工作目录: {expected_cwd}", output)
+        self.assertIn("执行命令: echo hello", output)
         self.assertFalse(target.exists())
 
     def test_uninstall_script_relative_cwd_uses_package_root(self) -> None:
