@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from cherry import dkb, install_tools  # noqa: E402
+from cherry.cache import clean_cache  # noqa: E402
 from cherry.config import CherryPaths  # noqa: E402
 from cherry.devbox import devbox  # noqa: E402
 from cherry.errors import (  # noqa: E402
@@ -671,6 +672,54 @@ class InstallToolsTests(BaseCase):
     def test_runshell_rejects_nested_commands(self) -> None:
         with self.assertRaises(InstallError):
             install_tools.run_shell([["echo", "hello"], ["echo", "world"]], self._cache())
+
+
+class CacheTests(BaseCase):
+    def test_clean_removes_cached_folders_but_keeps_files(self) -> None:
+        cache = self.paths.cache
+        first = cache / "hash@1"
+        second = cache / "hash@2"
+        (first / "cache").mkdir(parents=True)
+        (first / "cache" / "tool.zip").write_bytes(b"zip")
+        second.mkdir(parents=True)
+        keep = cache / "note.txt"
+        keep.write_text("keep", encoding="utf-8")
+
+        removed, failures = clean_cache(self.paths)
+
+        self.assertEqual(removed, 2)
+        self.assertEqual(failures, [])
+        self.assertFalse(first.exists())
+        self.assertFalse(second.exists())
+        self.assertTrue(keep.is_file())
+
+    def test_clean_without_cache(self) -> None:
+        removed, failures = clean_cache(self.paths)
+
+        self.assertEqual(removed, 0)
+        self.assertEqual(failures, [])
+        self.assertFalse(self.paths.cache.exists())
+
+    def test_clean_continues_after_failure(self) -> None:
+        cache = self.paths.cache
+        first = cache / "hash@1"
+        second = cache / "hash@2"
+        first.mkdir(parents=True)
+        second.mkdir()
+
+        def fake_rmtree(path):
+            if Path(path) == first:
+                raise OSError("locked")
+            Path(path).rmdir()
+
+        with mock.patch("cherry.cache.shutil.rmtree", side_effect=fake_rmtree):
+            removed, failures = clean_cache(self.paths)
+
+        self.assertEqual(removed, 1)
+        self.assertEqual(len(failures), 1)
+        self.assertIn(str(first), failures[0])
+        self.assertTrue(first.is_dir())
+        self.assertFalse(second.exists())
 
 
 class ExecuteTests(BaseCase):

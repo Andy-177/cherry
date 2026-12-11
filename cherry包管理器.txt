@@ -89,6 +89,7 @@ store文件夹在 cherry/store里
 使用cherry run 软件包 子命令 相当于执行cherry exec 软件包 env里声明的主程序路径 子命令
 使用--no-env或-nenv参数可以忽略env.lua里的envconfig返回的结果
 使用cherry uninstall 软件包 即可卸载软件包，卸载前会让按y或n，使用-y或-n可以非交互式的进行；确认后会先执行软件包里的uninstall.lua（如果有），再删除软件包
+使用cherry clean会删除cache里的所有缓存软件包，也就是cache下的所有文件夹；直接放在cache根目录下的文件不会被删除，删除失败时会继续清理其它文件夹并报告失败项
 使用cherry list可以列出所有已安装的软件包，使用cherry list search 软件包 可以搜索软件包，不论直接list还是search都会在软件包下显示desc的内容，使用-ninfo或--no-info可以不显示desc
 > cherry list
 example
@@ -127,6 +128,10 @@ y
 工作目录: C:\Users\example
 执行命令: echo hello
 卸载完成
+
+清理缓存
+> cherry clean
+已清理2个缓存软件包
 
 安装软件包
 > cherry install example.zip

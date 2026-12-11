@@ -105,6 +105,7 @@ dist\cherry\cherry.exe run example
 ```text
 cherry install <包.zip|包.chy>            # 安装软件包
 cherry uninstall <包名>                   # 卸载软件包
+cherry clean                              # 删除 cache 中所有缓存软件包
 cherry run <包名> [参数...]               # 运行 env.lua 声明的主程序
 cherry shell <包名> <命令...>             # 在软件包环境中执行 shell 命令
 cherry sh <包名> <命令...>                # shell 的别名
@@ -123,6 +124,7 @@ cherry --version
 | --- | --- |
 | `install` | 安装 `.zip` / `.chy` 软件包；`-y` / `-n` 非交互确认 |
 | `uninstall` | 卸载软件包；`-y` / `-n` 非交互确认 |
+| `clean` | 删除 `cache/` 下的所有缓存软件包文件夹 |
 | `run` | 运行 `env.lua` 里 `main()` 声明的主程序 |
 | `shell` / `sh` | 切到软件包的 `software/` 目录并执行一条 shell 命令 |
 | `exec` | 执行 `software/` 下指定的程序 |
@@ -169,6 +171,7 @@ python cherry/cli.py run example
 python cherry/cli.py list
 python cherry/cli.py info example
 python cherry/cli.py uninstall example
+python cherry/cli.py clean
 ```
 
 `chexample/example/` 是一个可直接打包的最小示例包；`chexample/store/` 是它安装后的
@@ -455,6 +458,14 @@ recipe 的日志输出
 `sha256` 是压缩包原始字节（含 `.chy` 魔数）的摘要，时间戳用于区分同一包的多次
 安装。解压、配方构建、`install.lua` 都在这个目录里进行。
 
+`cherry clean` 会删除缓存根目录下的所有文件夹，也就是这些缓存软件包；直接放在
+`cache/` 根目录下的文件不会被删除。删除失败时会继续清理其它文件夹，并报告失败项。
+
+```powershell
+cherry clean
+# 已清理2个缓存软件包
+```
+
 `install.lua` 里的 `dl()` 和 `unzip()` 使用的是**包根目录下**的 `cache/`（例如
 `<cherry_path>/cache/<sha256>@<时间戳>/cache/`），不会写进上面的全局缓存根目录。
 这个 `cache/` 是安装期的临时目录，不会进入 store。
@@ -671,6 +682,7 @@ cherry 只负责解包、定位配方和透传参数；配方本身的内容仍�
 cherry/
 ├── cherry/                  # cherry 源码（裸脚本与模块版共用）
 │   ├── cli.py               # 命令行入口
+│   ├── cache.py             # cherry clean 缓存清理
 │   ├── config.py            # chconfig.lua 与目录布局
 │   ├── devbox.py            # cherry devbox
 │   ├── dkb.py               # cherry 与 devkit 的唯一胶水层

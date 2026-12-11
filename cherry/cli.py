@@ -13,6 +13,7 @@
     cherry info example --readme
     cherry cat example.zip --license
     cherry uninstall example
+    cherry clean
     cherry devkit build recipe.json      # 直接使用内置 devkit
     cherry devbox build example.zip      # 解包后执行包里的 devkit 配方
 """
@@ -40,6 +41,7 @@ _bootstrap_as_package()
 
 from . import dkb  # noqa: E402
 from ._version import __version__  # noqa: E402
+from .cache import clean_cache  # noqa: E402
 from .config import load_paths  # noqa: E402
 from .devbox import devbox  # noqa: E402
 from .errors import CherryError, StoreError  # noqa: E402
@@ -108,6 +110,8 @@ def build_parser() -> argparse.ArgumentParser:
     uninstall_parser.add_argument("package", help="软件包")
     uninstall_parser.add_argument("-y", "--yes", action="store_true", help="自动确认卸载")
     uninstall_parser.add_argument("-n", "--no", action="store_true", help="自动取消卸载")
+
+    subparsers.add_parser("clean", help="删除 cache 中的所有缓存软件包")
 
     list_parser = subparsers.add_parser("list", help="列出或搜索已安装的软件包")
     list_parser.add_argument("terms", nargs="*", help="search [查询词]")
@@ -189,6 +193,21 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
         return 0
     uninstall(paths, packages)
     print("卸载完成")
+    return 0
+
+
+def _cmd_clean() -> int:
+    paths = load_paths()
+    removed, failures = clean_cache(paths)
+    if failures:
+        for failure in failures:
+            print(f"删除缓存失败: {failure}", file=sys.stderr)
+        print(f"缓存清理未完成，已清理{removed}个缓存软件包", file=sys.stderr)
+        return 1
+    if removed:
+        print(f"已清理{removed}个缓存软件包")
+    else:
+        print("没有缓存软件包")
     return 0
 
 
@@ -300,6 +319,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_install(args)
         if args.command == "uninstall":
             return _cmd_uninstall(args)
+        if args.command == "clean":
+            return _cmd_clean()
         if args.command == "list":
             return _cmd_list(args)
         if args.command == "info":
