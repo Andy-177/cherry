@@ -9,6 +9,7 @@ from pathlib import Path
 from .config import CherryPaths
 from .errors import ManifestError, StoreError
 from .manifest import Manifest, load_manifest
+from .uninstaller import run_uninstall_script
 
 
 @dataclass
@@ -217,10 +218,11 @@ def search_packages(paths: CherryPaths, query: str | None = None) -> list[Instal
 
 
 def uninstall(paths: CherryPaths, packages: list[InstalledPackage]) -> int:
-    """删除给定软件包目录，并清理空的作者/软件名目录。"""
+    """执行每个包的 uninstall.lua，然后删除目录并清理空的作者/软件名目录。"""
     count = 0
     for package in packages:
         if package.path.is_dir():
+            run_uninstall_script(package.path)
             shutil.rmtree(package.path)
             count += 1
         for parent in (package.path.parent, package.path.parent.parent):

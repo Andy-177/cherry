@@ -198,6 +198,7 @@ example.zip
 ├── License.txt
 ├── manifest.json
 ├── readme.txt
+├── uninstall.lua          # 可选，卸载前执行
 └── softwares/
     └── win_amd64/
         ├── hi.txt
@@ -212,6 +213,7 @@ example.zip
     ├── env.lua
     ├── install.lua
     ├── manifest.json
+    ├── uninstall.lua      # 可选
     └── ...
 ```
 
@@ -369,9 +371,34 @@ main("bin/main.exe")
 * `main` 指定的是相对 `software/` 的路径，`run` 会据此执行主程序；
 * `--no-env` / `-nenv` 只丢弃 `envconfig` 的结果，仍然会解析 `main`。
 
-`install.lua` 和 `env.lua` 共有的函数只有 `pyeval`：`dl` / `unzip` / `push` /
-`runshell` / `dkrun` / `packer` / `install` 只存在于安装阶段，`software` /
-`envconfig` / `main` 只存在于运行阶段。
+### uninstall.lua
+
+`uninstall.lua` 可选，文件名不能改，放在包根目录；安装后会随其它根文件一起进入
+store。执行 `cherry uninstall` 时，cherry 会在删除版本目录**之前**运行它；脚本
+失败会保留软件包。
+
+卸载脚本只注入两个函数：
+
+| 函数 | 说明 |
+| --- | --- |
+| `pyeval(expr)` | 同 `install.lua`，求值 Python 表达式 |
+| `runshell(cwd, command)` | 在 `cwd` 里执行一条 shell 命令 |
+
+`runshell` 和安装脚本里的不同：卸载脚本必须显式传入工作目录（`pyeval` 返回的
+`Path` 或字符串都可以），因为安装期的包内 `cache/` 此时已经不存在。相对路径按
+包根目录解析；`cwd` 不存在或命令退出码非 0 都会让卸载失败，版本目录不会被删除。
+
+```lua
+runshell(pyeval("__import__('pathlib').Path.home()"), {"echo", "hello"})
+```
+
+上面的例子会在用户主目录执行 `echo hello`。
+
+`install.lua` / `env.lua` / `uninstall.lua` 共有的函数只有 `pyeval`：
+`dl` / `unzip` / `push` / `dkrun` / `packer` / `install` 只存在于安装阶段，
+`software` / `envconfig` / `main` 只存在于运行阶段。`runshell` 在安装和卸载阶段
+都存在，但签名不同：安装脚本是 `runshell(command)`，工作目录固定为包内 `cache/`；
+卸载脚本是 `runshell(cwd, command)`，必须自己指定工作目录。
 
 ## 安装流程
 
@@ -446,12 +473,13 @@ recipe 的日志输出
                 ├── install.lua
                 ├── License.txt
                 ├── manifest.json
-                └── readme.txt
+                ├── readme.txt
+                └── uninstall.lua      # 可选
 ```
 
 store 里只保留包根目录下的文件和 `software/`；`manifest.json` 原样复制，不会
-补写 `packer` / `env` 字段，`softwares/` 等构建期目录也不会保留。卸载时会删除
-对应版本目录，并顺手清理变空的作者/软件名目录。
+补写 `packer` / `env` 字段，`softwares/` 等构建期目录也不会保留。卸载时会先执行
+`uninstall.lua`（如果有），再删除对应版本目录，并顺手清理变空的作者/软件名目录。
 
 ## 使用已安装的软件包
 
@@ -606,11 +634,13 @@ cherry uninstall example -y
 ```
 
 `name` / `author@name` 会删除匹配到的所有版本（`name` 在多个作者下同名时会报歧义），
-`name:version` / `author@name:version` 只删指定版本。交互输出：
+`name:version` / `author@name:version` 只删指定版本。每个版本目录里如果有
+`uninstall.lua`，会先执行它再删除；脚本失败时该软件包会保留。交互输出：
 
 ```text
 将要卸载软件包，是否继续(y/n)
 y
+执行uninstall.lua
 卸载完成
 ```
 
@@ -649,6 +679,7 @@ cherry/
 │   ├── package.py           # .zip / .chy 读取与解压
 │   ├── progress.py          # 下载/解压进度条
 │   ├── store.py             # 包名解析、查询、卸载
+│   ├── uninstaller.py       # uninstall.lua 执行
 │   └── devkit/              # 内置 devkit（由 sync_devkit.py 同步生成）
 ├── chexample/               # 最小示例包与安装结果样例
 ├── chpymodule/              # Python 模块版壳工程

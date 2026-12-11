@@ -20,7 +20,13 @@ if str(ROOT) not in sys.path:
 from cherry import dkb, install_tools  # noqa: E402
 from cherry.config import CherryPaths  # noqa: E402
 from cherry.devbox import devbox  # noqa: E402
-from cherry.errors import InstallError, ManifestError, PackageError, StoreError  # noqa: E402
+from cherry.errors import (  # noqa: E402
+    InstallError,
+    ManifestError,
+    PackageError,
+    StoreError,
+    UninstallError,
+)
 from cherry.execute import exec_program, run as run_package, shell as shell_package  # noqa: E402
 from cherry.installer import install_package  # noqa: E402
 from cherry.manifest import parse_manifest  # noqa: E402
@@ -372,12 +378,110 @@ class InstallTests(BaseCase):
         self.assertEqual(shell.call_args.args[0], ["echo", "hello"])
         self.assertTrue((target / "software" / "main.bat").is_file())
 
+    def _uninstall(self, ref: str = "example") -> None:
+        with redirect_stdout(io.StringIO()):
+            uninstall(self.paths, resolve_many(self.paths, parse_ref(ref)))
+
     def test_uninstall(self) -> None:
         self.install(make_package(self.temp, manifest()))
-        packages = resolve_many(self.paths, parse_ref("example"))
-        uninstall(self.paths, packages)
+        self._uninstall()
         self.assertEqual(installed_packages(self.paths), [])
         self.assertFalse((self.paths.store / "examplea").exists())
+
+    def _package_with_uninstall(
+        self, filename: str, script: str, **overrides
+    ) -> Path:
+        files = make_files(manifest(**overrides))
+        files["uninstall.lua"] = script.encode("utf-8")
+        package = self.temp / filename
+        write_zip(package, files)
+        return package
+
+    def test_uninstall_script_runs_before_delete(self) -> None:
+        script = (
+            'runshell(pyeval("__import__(\'pathlib\').Path.home()"), {"echo", "hello"})\n'
+        )
+        package = self._package_with_uninstall("uninstall-home.zip", script)
+        target = self.install(package)
+        expected_cwd = str(Path.home().resolve())
+
+        def fake_run(line: str, cwd: str, shell: bool):
+            self.assertTrue(target.is_dir())
+            return mock.Mock(returncode=0)
+
+        with mock.patch("cherry.install_tools.subprocess.run", side_effect=fake_run) as run:
+            self._uninstall()
+
+        run.assert_called_once_with("echo hello", cwd=expected_cwd, shell=True)
+        self.assertFalse(target.exists())
+
+    def test_uninstall_script_relative_cwd_uses_package_root(self) -> None:
+        package = self._package_with_uninstall(
+            "uninstall-relative.zip", 'runshell("sub", {"echo", "hi"})\n'
+        )
+        target = self.install(package)
+        (target / "sub").mkdir()
+        expected_cwd = str((target / "sub").resolve())
+
+        with mock.patch(
+            "cherry.install_tools.subprocess.run", return_value=mock.Mock(returncode=0)
+        ) as run:
+            self._uninstall()
+
+        run.assert_called_once_with("echo hi", cwd=expected_cwd, shell=True)
+        self.assertFalse(target.exists())
+
+    def test_uninstall_script_failure_keeps_package(self) -> None:
+        script = 'runshell("sub", {"false"})\n'
+        package = self._package_with_uninstall("uninstall-fail.zip", script)
+        target = self.install(package)
+        (target / "sub").mkdir()
+
+        with mock.patch(
+            "cherry.install_tools.subprocess.run", return_value=mock.Mock(returncode=1)
+        ):
+            with self.assertRaises(UninstallError):
+                self._uninstall()
+
+        self.assertTrue(target.is_dir())
+        self.assertEqual(len(installed_packages(self.paths)), 1)
+
+    def test_uninstall_script_missing_cwd_keeps_package(self) -> None:
+        package = self._package_with_uninstall(
+            "uninstall-missing-cwd.zip", 'runshell("missing", {"echo", "hi"})\n'
+        )
+        target = self.install(package)
+
+        with self.assertRaises(UninstallError):
+            self._uninstall()
+
+        self.assertTrue(target.is_dir())
+
+    def test_uninstall_script_runs_for_every_version(self) -> None:
+        first = self._package_with_uninstall(
+            "uninstall-v1.zip",
+            'runshell("sub", {"echo", "one"})\n',
+            version="1.0.0",
+            vcode=1,
+        )
+        second = self._package_with_uninstall(
+            "uninstall-v2.zip",
+            'runshell("sub", {"echo", "two"})\n',
+            version="2.0.0",
+            vcode=2,
+        )
+        first_target = self.install(first)
+        second_target = self.install(second)
+        (first_target / "sub").mkdir()
+        (second_target / "sub").mkdir()
+
+        with mock.patch(
+            "cherry.install_tools.subprocess.run", return_value=mock.Mock(returncode=0)
+        ) as run:
+            self._uninstall()
+
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(installed_packages(self.paths), [])
 
 
 class DevboxTests(BaseCase):

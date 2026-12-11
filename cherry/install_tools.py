@@ -123,8 +123,8 @@ def push(folder: Any, cache_dir: Path, softwares_dir: Path) -> Path:
     return target
 
 
-def run_shell(command: Sequence[Any], cache_dir: Path) -> int:
-    """在 cache 目录里执行一条 shell 命令，返回退出码。"""
+def run_shell(command: Sequence[Any], cwd: Path) -> int:
+    """在 ``cwd`` 目录里执行一条 shell 命令，返回退出码。"""
     if isinstance(command, (str, bytes)):
         parts = [command]
     else:
@@ -136,9 +136,9 @@ def run_shell(command: Sequence[Any], cache_dir: Path) -> int:
             raise InstallError("runshell() 只接受一层命令列表，例如 {\"echo\", \"hello\"}")
     line = " ".join(str(part) for part in parts)
 
-    cache_dir.mkdir(parents=True, exist_ok=True)
+    cwd.mkdir(parents=True, exist_ok=True)
     try:
-        result = subprocess.run(line, cwd=str(cache_dir), shell=True)
+        result = subprocess.run(line, cwd=str(cwd), shell=True)
     except OSError as exc:
         raise InstallError(f"runshell() 无法执行 {line}: {exc}") from exc
     if result.returncode != 0:
