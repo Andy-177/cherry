@@ -13,6 +13,7 @@
 ``pathlib.Path``，也可以是字符串；相对路径按包根目录解析。
 
 命令退出码非 0、``cwd`` 不存在或脚本本身出错都会让卸载失败，版本目录不会被删除。
+``runshell`` 执行前始终打印实际使用的工作目录和命令。
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ def run_uninstall_script(package_root: Path | str) -> bool:
             )
         target = _resolve_cwd(cwd, root)
         try:
-            return run_shell(lua_sequence(command), target, show_command=True)
+            return run_shell(lua_sequence(command), target)
         except InstallError as exc:
             raise UninstallError(str(exc)) from exc
 

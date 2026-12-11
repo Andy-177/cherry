@@ -644,18 +644,27 @@ class InstallToolsTests(BaseCase):
     def test_runshell_uses_cache_as_cwd(self) -> None:
         cache = self._cache()
         completed = mock.Mock(returncode=0)
+        output = io.StringIO()
 
-        with mock.patch("cherry.install_tools.subprocess.run", return_value=completed) as run:
+        with (
+            mock.patch("cherry.install_tools.subprocess.run", return_value=completed) as run,
+            redirect_stdout(output),
+        ):
             code = install_tools.run_shell(["echo", "hello"], cache)
 
         self.assertEqual(code, 0)
         run.assert_called_once_with("echo hello", cwd=str(cache), shell=True)
+        self.assertIn(f"工作目录: {cache}", output.getvalue())
+        self.assertIn("执行命令: echo hello", output.getvalue())
 
     def test_runshell_failure_raises(self) -> None:
         cache = self._cache()
         completed = mock.Mock(returncode=1)
 
-        with mock.patch("cherry.install_tools.subprocess.run", return_value=completed):
+        with (
+            mock.patch("cherry.install_tools.subprocess.run", return_value=completed),
+            redirect_stdout(io.StringIO()),
+        ):
             with self.assertRaises(InstallError):
                 install_tools.run_shell(["false"], cache)
 

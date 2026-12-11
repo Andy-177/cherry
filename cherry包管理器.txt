@@ -36,7 +36,7 @@ end
 install.lua还可以用dl("下载链接")把文件下载到包里的cache文件夹，没有这个文件夹会自动创建，下载时会显示进度条并打印正在下载文件名
 用unzip("cache里的zip文件名")可以解压cache下的文件，默认自动决定解压目录：压缩包内部是平铺的会用压缩包文件名做解压后的文件夹名，如果第一层只有一个文件夹且同级没有其他文件或文件夹就直接把这个文件夹提取到cache下，解压时会显示进度条并打印正在解压文件名
 用push("文件夹")可以把cache下的文件夹连带里面文件推送到softwares文件夹，之后就能用packer打包
-用runshell({"echo","hello"})可以在cache文件夹里执行一条shell命令，命令失败会让安装失败
+用runshell({"echo","hello"})可以在cache文件夹里执行一条shell命令，执行前会始终打印工作目录和命令，命令失败会让安装失败
 dl、unzip、push、runshell都是devkit配方功能的残疾版，由cherry自己实现，不依赖devkit；dl不能指定系统，unzip不能指定system和extract，runshell只能执行一条命令，需要完整功能时用dkrun执行配方
 假如文件结构是./softwares/win_amd64/hi.txt和./software，那么packer("win_amd64")就是把hi.txt移动到software里
 install是将处理好的software安装到store里，store的文件夹格式是 作者名/软件名/版本号/software，安装好的软件就在 作者名/软件名/版本号/software，而env.lua install.lua License.txt manifest.json readme.txt这些则会在 作者名/软件名/版本号 里，cache和softwares这些安装期文件夹不会进入store
@@ -54,7 +54,7 @@ env.lua和install.lua虽然都是包脚本，但是env.lua和install.lua唯一�
 
 uninstall.lua是可选的卸载脚本，文件名必须是uninstall.lua，安装时会和其他根文件一起进入store，执行cherry uninstall时会在删除软件包之前执行它，脚本失败会让卸载失败并保留软件包
 uninstall.lua里一般只用两个函数，pyeval和其他脚本一样，runshell需要传入工作目录和命令：runshell(cwd,command)，比如 runshell(pyeval("__import__('pathlib').Path.home()"),{"echo","hello"}) 就是在用户home目录执行echo hello
-runshell的cwd可以是pyeval返回的Path或字符串，相对路径按包根目录解析；cwd不存在或命令退出码非0都会让卸载失败，软件包不会被删除；执行前会打印实际使用的工作目录和命令
+runshell的cwd可以是pyeval返回的Path或字符串，相对路径按包根目录解析；cwd不存在或命令退出码非0都会让卸载失败，软件包不会被删除；执行前会始终打印实际使用的工作目录和命令
 install.lua的runshell只有一个参数并且固定在工作目录为包里的cache，uninstall.lua的runshell必须显式给出cwd，这是两者不同的地方
 
 cherry默认会在用户的HOME目录创建chconfig.lua的cherry配置文件，里面的格式如下

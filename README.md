@@ -283,7 +283,7 @@ example.zip
 | `dl(url)` | 下载文件到包内 `cache/` |
 | `unzip(file)` | 解压 `cache/` 下的 zip，自动决定解压目录 |
 | `push(folder)` | 把 `cache/<folder>/` 复制到 `softwares/<folder>/` |
-| `runshell(command)` | 在 `cache/` 里执行一条 shell 命令 |
+| `runshell(command)` | 在 `cache/` 里执行一条 shell 命令，并打印工作目录和命令 |
 | `dkrun(recipe)` | 用内置 devkit 执行包根目录下的配方文件 |
 | `packer(system)` | 把 `softwares/<system>/` 的内容复制到 `software/` |
 | `install()` | 把当前包根目录安装进 store，只能调用一次 |
@@ -312,7 +312,8 @@ example.zip
   之后可以交给 `packer()`。`folder` 可以是文件夹名，也可以是 `unzip()` 返回的
   路径。示例：`push(unzip("tool.zip"))`。
 * `runshell(command)` 在 `cache/` 里执行一条 shell 命令，例如
-  `runshell({"echo", "hello"})`；命令退出码非 0 会让安装失败。
+  `runshell({"echo", "hello"})`；执行前始终打印实际使用的工作目录和命令，
+  命令退出码非 0 会让安装失败。
 
 示例：
 
@@ -386,7 +387,7 @@ store。执行 `cherry uninstall` 时，cherry 会在删除版本目录**之前*
 
 `runshell` 和安装脚本里的不同：卸载脚本必须显式传入工作目录（`pyeval` 返回的
 `Path` 或字符串都可以），因为安装期的包内 `cache/` 此时已经不存在。相对路径按
-包根目录解析；执行前会打印实际使用的工作目录和命令。`cwd` 不存在或命令退出码
+包根目录解析；执行前会始终打印实际使用的工作目录和命令。`cwd` 不存在或命令退出码
 非 0 都会让卸载失败，版本目录不会被删除。
 
 ```lua
