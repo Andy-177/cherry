@@ -30,7 +30,7 @@ else
     install()
 end
 打包安装脚本的名字必须是install.lua，不能是其他名字
-可以看到其使用pyeval获取表达式返回的值，然后根据值判断是什么系统，这个packer是将softwares文件夹里的多个软件包中的一个打包到software文件夹
+可以看到其使用pyeval获取表达式返回的值，然后根据值判断是什么系统，这个packer是把softwares文件夹里对应系统的内容复制到software文件夹，复制前会先清空software里已有的全部内容
 
 如果安装前需要执行devkit配方，在install.lua里调用 dkrun("recipe.json") 即可，配方文件必须和manifest.json在同一目录
 install.lua还可以用dl("下载链接")把文件下载到包里的cache文件夹，没有这个文件夹会自动创建，下载时会显示进度条并打印正在下载文件名
@@ -39,7 +39,7 @@ install.lua还可以用dl("下载链接")把文件下载到包里的cache文件�
 用copy("以包内cache目录为根的路径","softwares里的相对路径")可以把cache下的文件或文件夹复制到softwares里，比如copy("bin\\example.exe","win_amd64\\bin")就是把cache/bin/example.exe复制到softwares/win_amd64/bin，目标目录不存在会自动创建，同名目标会先删除
 用runshell({"echo","hello"})可以在cache文件夹里执行一条shell命令，执行前会始终打印工作目录和命令，命令失败会让安装失败
 dl、unzip、push、runshell都是devkit配方功能的残疾版，由cherry自己实现，不依赖devkit；dl不能指定系统，unzip不能指定system和extract，runshell只能执行一条命令，需要完整功能时用dkrun执行配方；copy不是devkit配方能力，是cherry额外提供的文件复制助手，不对应任何devkit配方字段
-假如文件结构是./softwares/win_amd64/hi.txt和./software，那么packer("win_amd64")就是把hi.txt移动到software里
+假如文件结构是./softwares/win_amd64/hi.txt和./software，那么packer("win_amd64")就是先清空software里的内容，再把hi.txt复制到software里
 install是将处理好的software安装到store里，store的文件夹格式是 作者名/软件名/版本号/software，安装好的软件就在 作者名/软件名/版本号/software，而env.lua install.lua License.txt manifest.json readme.txt这些则会在 作者名/软件名/版本号 里，cache和softwares这些安装期文件夹不会进入store
 下面是env.lua这个脚本，这个专门配置环境变量，同样这个脚本也必须叫env.lua
 local env = {
@@ -66,7 +66,7 @@ chconfig(config)
 
 和env类似，执行chconfig函数后python也会拿到配置表，然后cherry_path自然就算cherry的默认文件夹了，也就是cherry文件夹默认是 ~/cherry ，上面的cherry配置和env以及install也是不通用的，当然pyeval除外，还是要靠表达式求值
 
-包的安装过程是这样，先提取软件包里的内容物到 cherry/cache/软件包sha256@时间戳 里，然后执行install.lua；install.lua里调用dl/unzip/push/copy时会使用包里的cache文件夹，调用dkrun时会执行对应配方，最后由packer和install安装进store，如果要使用执行env.lua获取并配置好环境变量后再使用
+包的安装过程是这样，先提取软件包里的内容物到 cherry/cache/软件包sha256@时间戳 里，然后执行install.lua；install.lua里调用dl/unzip/push/copy时会使用包里的cache文件夹，调用dkrun时会执行对应配方，最后安装进store；packer和install互不依赖，单系统的包可以直接在software里放好文件，只调用install，如果要使用执行env.lua获取并配置好环境变量后再使用
 
 使用cherry install 软件包 安装软件包，软件包的后缀名为zip或者chy，chy格式就是zip包前面加上63 68 79这个16进制魔数而已
 cherry包的结构是平铺的，压缩包里的样子大概是下面这样
@@ -77,7 +77,7 @@ example.zip
 │  manifest.json
 │  readme.txt
 │  uninstall.lua（可选）
-如果预先有软件可以放softwares里，software文件夹不要创建，因为就算里面有software文件夹也会先删除，然后执行install.lua再生成software
+如果包要支持多个系统，可以预先放softwares里，由install.lua调用packer生成software；如果只支持一个系统，也可以直接把文件放进包里的software，install.lua里只调用install即可，包里自带的software不会被删除
 
 使用cherry devbox devkit指令 example.zip 相当于自动释放example这个软件包到cherry/cache并且使用内置devkit子命令执行软件包根目录下的devkit配方，默认配方文件名是recipe.json，比如cherry devbox build example.zip相当于执行devkit build recipe.json，可以用--recipe指定其它配方；找不到配方时会提示该软件包没有配方
 

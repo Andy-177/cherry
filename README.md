@@ -221,8 +221,8 @@ example.zip
 ```
 
 平铺和单顶层目录都支持；如果出现多个 `manifest.json` 且无法确定包根目录，会拒绝
-安装。包内即使自带 `software/` 也不可信：执行 `install.lua` 之前 cherry 会先删除
-它，必须由 `packer()` 重新生成。
+安装。包内可以直接自带 `software/`：如果你的包只针对一个系统，把文件放进
+`software/` 后在 `install.lua` 里只调用 `install()` 即可，不需要 `packer()`。
 
 安装进 store 时，只有包根目录下的**文件**和 `software/` 目录会被复制；`softwares/`
 等其它子目录一律不会进入 store。
@@ -289,14 +289,16 @@ example.zip
 | `copy(source, target)` | 把 `cache/` 下的文件或文件夹复制到 `softwares/<target>/` |
 | `runshell(command)` | 在 `cache/` 里执行一条 shell 命令，并打印工作目录和命令 |
 | `dkrun(recipe)` | 用内置 devkit 执行包根目录下的配方文件 |
-| `packer(system)` | 把 `softwares/<system>/` 的内容复制到 `software/` |
+| `packer(system)` | 清空 `software/` 后把 `softwares/<system>/` 的内容复制进去 |
 | `install()` | 把当前包根目录安装进 store，只能调用一次 |
 
 `pyeval` 的命名空间包含完整 Python `builtins`，以及 `get_system_info()`（返回当前
 系统标识，如 `win_amd64`）。`dkrun` 接收一个配方文件名（与 `manifest.json` 同目录），
 内部执行 `cherry devkit build <配方>`；配方不存在或退出码非 0 都会让安装失败。
-`packer` 会创建 `software/` 并合并复制指定系统目录；目录不存在会报错。`install()`
-要求 `software/` 已存在，否则报错。
+`packer` 与 `install` 互不依赖：`packer` 只负责用 `softwares/<system>/` 重新生成
+`software/`，执行时会先删除 `software/` 里已有的全部内容；`softwares/<system>/`
+不存在会报错。`install()` 只负责把包根目录和 `software/` 安装进 store，要求
+`software/` 已存在；单系统包可以直接在包里放 `software/`，只调用 `install()`。
 
 `dl` / `unzip` / `push` / `runshell` 是 devkit 配方能力的简化版，由 cherry 自己
 实现，**不依赖 devkit**。它们只接受最简单的参数：`dl` 不能指定系统，`unzip`
@@ -343,6 +345,12 @@ else
 end
 ```
 
+单系统包如果已经把文件放在包里的 `software/`，安装脚本可以只有：
+
+```lua
+install()
+```
+
 如果需要完整配方，也可以继续使用：
 
 ```lua
@@ -351,8 +359,8 @@ packer("win_amd64")
 install()
 ```
 
-执行顺序是：先删除包内已有的 `software/`，再运行 `install.lua`。因此 `software/`
-只能由 `packer()`（或脚本自己）重新生成。
+`install()` 和 `packer()` 是两件独立的事：包里自带的 `software/` 会被 `install()`
+直接安装；如果调用了 `packer()`，它会先清空 `software/`，再复制对应系统目录。
 
 `install()` 落库时只复制包根目录下的文件和 `software/` 目录；`cache/`、
 `softwares/`、`.devkit`、`.dkcache`、`__pycache__`、`.git` 以及任何其它子目录都
@@ -423,11 +431,10 @@ runshell(pyeval("__import__('pathlib').Path.home()"), {"echo", "hello"})
 2. 打印 `desc`、`----------`、readme，询问“是否继续安装(y/n)”；
 3. 打印许可证（没有则打印 `No License`），询问“是否同意许可(y/n)”；
 4. 解压到 `<cherry_path>/cache/<sha256>@<时间戳>`；
-5. 删除包内已有的 `software/`；
-6. 执行 `install.lua`；脚本可用 `dl()` / `unzip()` / `push()` / `copy()` 处理包内
+5. 执行 `install.lua`；脚本可用 `dl()` / `unzip()` / `push()` / `copy()` 处理包内
    `cache/`，用 `dkrun()` 执行配方，由 `packer()` 生成 `software/`，由 `install()`
-   落库；
-7. 把包根目录下的文件和 `software/` 目录复制进 store（`manifest.json` 原样保留），
+   落库；单系统包也可以直接使用包里自带的 `software/`；
+6. 把包根目录下的文件和 `software/` 目录复制进 store（`manifest.json` 原样保留），
    然后原子改名到最终目录。
 
 安装输出示例：

@@ -61,7 +61,7 @@ class InstallContext:
         return install_tools.run_shell(lua_sequence(command), self.cache_dir)
 
     def packer(self, system: Any) -> None:
-        """把 ``softwares/<system>`` 里的内容复制到 ``software``。"""
+        """清空 ``software/``，再用 ``softwares/<system>`` 的内容填充它。"""
         name = str(system).strip()
         if not name:
             raise InstallError("packer() 需要系统名参数")
@@ -69,8 +69,12 @@ class InstallContext:
         target = self.package_root / "software"
         if not source.exists():
             raise InstallError(f"packer({name!r}) 找不到目录: {source}")
-        target.mkdir(parents=True, exist_ok=True)
         try:
+            if target.is_dir():
+                shutil.rmtree(target)
+            elif target.exists():
+                target.unlink()
+            target.mkdir(parents=True)
             if source.is_dir():
                 shutil.copytree(source, target, dirs_exist_ok=True)
             else:
@@ -102,7 +106,9 @@ class InstallContext:
             raise InstallError("install() 已经调用过了")
         software = self.package_root / "software"
         if not software.is_dir():
-            raise InstallError("install() 之前必须先调用 packer() 生成 software 目录")
+            raise InstallError(
+                "install() 找不到 software 目录，包内需要提供 software/ 或用 packer() 生成"
+            )
 
         _check_duplicates(self.paths, self.manifest)
 
@@ -223,11 +229,6 @@ def install_package(
     script = package_root / "install.lua"
     if not script.is_file():
         raise InstallError(f"软件包里没有 install.lua: {package_root}")
-
-    # 软件包里就算自带 software/ 也不可信，install.lua 必须通过 packer() 重新生成。
-    software = package_root / "software"
-    if software.exists():
-        shutil.rmtree(software, ignore_errors=True)
 
     print("执行install.lua")
     context = InstallContext(package_root=package_root, manifest=manifest, paths=paths)

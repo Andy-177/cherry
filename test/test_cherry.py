@@ -394,6 +394,42 @@ class InstallTests(BaseCase):
 
         self.assertEqual((target / "software" / "bin" / "example.exe").read_bytes(), b"exe")
 
+    def test_install_lua_can_use_package_software_directly(self) -> None:
+        files = make_files(manifest(), install_lua="install()\n")
+        for key in (f"softwares/{SYSTEM}/main.bat", f"softwares/{SYSTEM}/tool.bat"):
+            files.pop(key)
+        files["software/direct.bat"] = b"@echo off\r\necho direct\r\n"
+        package = self.temp / "direct-software.zip"
+        write_zip(package, files)
+
+        target = self.install(package)
+
+        self.assertTrue((target / "software" / "direct.bat").is_file())
+        self.assertFalse((target / "softwares").exists())
+
+    def test_packer_replaces_existing_software(self) -> None:
+        install_lua = f'packer("{SYSTEM}")\ninstall()\n'
+        files = make_files(manifest(), install_lua=install_lua)
+        files["software/stale.txt"] = b"stale"
+        package = self.temp / "packer-replaces.zip"
+        write_zip(package, files)
+
+        target = self.install(package)
+
+        self.assertTrue((target / "software" / "main.bat").is_file())
+        self.assertFalse((target / "software" / "stale.txt").exists())
+
+    def test_install_requires_software_directory(self) -> None:
+        files = make_files(manifest(), install_lua="install()\n")
+        for key in (f"softwares/{SYSTEM}/main.bat", f"softwares/{SYSTEM}/tool.bat"):
+            files.pop(key)
+        package = self.temp / "no-software.zip"
+        write_zip(package, files)
+
+        with self.assertRaises(InstallError):
+            self.install(package)
+        self.assertEqual(installed_packages(self.paths), [])
+
     def _uninstall(self, ref: str = "example") -> str:
         output = io.StringIO()
         with redirect_stdout(output):
