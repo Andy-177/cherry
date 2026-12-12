@@ -9,6 +9,7 @@ local system = pyeval("get_system_info()")
 if system ~= "win_amd64" then
     print("Only supports win_amd64")
 else
+    -- packer 的参数是 softwares 下第一层文件夹名（候选包名），不一定是系统标识。
     packer("win_amd64")
     install()
 end

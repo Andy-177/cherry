@@ -419,6 +419,22 @@ class InstallTests(BaseCase):
         self.assertTrue((target / "software" / "main.bat").is_file())
         self.assertFalse((target / "software" / "stale.txt").exists())
 
+    def test_packer_accepts_arbitrary_candidate_name(self) -> None:
+        install_lua = 'packer("portable_edition")\ninstall()\n'
+        files = make_files(manifest(), install_lua=install_lua)
+        for key in (f"softwares/{SYSTEM}/main.bat", f"softwares/{SYSTEM}/tool.bat"):
+            files.pop(key)
+        files["softwares/portable_edition/main.bat"] = b"@echo off\r\necho portable\r\n"
+        package = self.temp / "candidate-name.zip"
+        write_zip(package, files)
+
+        target = self.install(package)
+
+        self.assertEqual(
+            (target / "software" / "main.bat").read_bytes(),
+            b"@echo off\r\necho portable\r\n",
+        )
+
     def test_install_requires_software_directory(self) -> None:
         files = make_files(manifest(), install_lua="install()\n")
         for key in (f"softwares/{SYSTEM}/main.bat", f"softwares/{SYSTEM}/tool.bat"):

@@ -60,11 +60,11 @@ class InstallContext:
         """在 ``cache/`` 里执行一条 shell 命令。"""
         return install_tools.run_shell(lua_sequence(command), self.cache_dir)
 
-    def packer(self, system: Any) -> None:
-        """清空 ``software/``，再用 ``softwares/<system>`` 的内容填充它。"""
-        name = str(system).strip()
+    def packer(self, candidate: Any) -> None:
+        """清空 ``software/``，再用 ``softwares/<候选包名>`` 的内容填充它。"""
+        name = str(candidate).strip()
         if not name:
-            raise InstallError("packer() 需要系统名参数")
+            raise InstallError("packer() 需要候选包名参数")
         source = self.package_root / "softwares" / name
         target = self.package_root / "software"
         if not source.exists():

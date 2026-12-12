@@ -289,16 +289,19 @@ example.zip
 | `copy(source, target)` | 把 `cache/` 下的文件或文件夹复制到 `softwares/<target>/` |
 | `runshell(command)` | 在 `cache/` 里执行一条 shell 命令，并打印工作目录和命令 |
 | `dkrun(recipe)` | 用内置 devkit 执行包根目录下的配方文件 |
-| `packer(system)` | 清空 `software/` 后把 `softwares/<system>/` 的内容复制进去 |
+| `packer(candidate)` | 清空 `software/` 后把 `softwares/<候选包名>/` 的内容复制进去 |
 | `install()` | 把当前包根目录安装进 store，只能调用一次 |
 
 `pyeval` 的命名空间包含完整 Python `builtins`，以及 `get_system_info()`（返回当前
 系统标识，如 `win_amd64`）。`dkrun` 接收一个配方文件名（与 `manifest.json` 同目录），
 内部执行 `cherry devkit build <配方>`；配方不存在或退出码非 0 都会让安装失败。
-`packer` 与 `install` 互不依赖：`packer` 只负责用 `softwares/<system>/` 重新生成
-`software/`，执行时会先删除 `software/` 里已有的全部内容；`softwares/<system>/`
-不存在会报错。`install()` 只负责把包根目录和 `software/` 安装进 store，要求
-`software/` 已存在；单系统包可以直接在包里放 `software/`，只调用 `install()`。
+`packer` 的参数是**候选包名**，也就是 `softwares/` 下第一层文件夹的名字，用来在
+多个候选包之间选择要安装的那一份；它不一定是系统标识，只是恰好可以按系统命名。
+`packer` 与 `install` 互不依赖：`packer` 只负责用 `softwares/<候选包名>/` 重新
+生成 `software/`，执行时会先删除 `software/` 里已有的全部内容；
+`softwares/<候选包名>/` 不存在会报错。`install()` 只负责把包根目录和 `software/`
+安装进 store，要求 `software/` 已存在；单系统包可以直接在包里放 `software/`，只
+调用 `install()`。
 
 `dl` / `unzip` / `push` / `runshell` 是 devkit 配方能力的简化版，由 cherry 自己
 实现，**不依赖 devkit**。它们只接受最简单的参数：`dl` 不能指定系统，`unzip`
@@ -345,6 +348,9 @@ else
 end
 ```
 
+上面例子里的 `win_amd64` 只是 `softwares/` 下的候选包文件夹名，不是 `packer`
+的固定系统参数；候选包也可以按其它情况命名。
+
 单系统包如果已经把文件放在包里的 `software/`，安装脚本可以只有：
 
 ```lua
@@ -360,7 +366,7 @@ install()
 ```
 
 `install()` 和 `packer()` 是两件独立的事：包里自带的 `software/` 会被 `install()`
-直接安装；如果调用了 `packer()`，它会先清空 `software/`，再复制对应系统目录。
+直接安装；如果调用了 `packer()`，它会先清空 `software/`，再复制指定候选包目录。
 
 `install()` 落库时只复制包根目录下的文件和 `software/` 目录；`cache/`、
 `softwares/`、`.devkit`、`.dkcache`、`__pycache__`、`.git` 以及任何其它子目录都
