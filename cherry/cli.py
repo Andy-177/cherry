@@ -290,7 +290,13 @@ def _cmd_run(
     paths = load_paths()
     ref = parse_ref(args.package)
     package = resolve_one(paths, ref)
-    return run_package(package, args.args, no_env=no_env, force_isolated=force_isolated)
+    return run_package(
+        package,
+        args.args,
+        no_env=no_env,
+        force_isolated=force_isolated,
+        envmanager=paths.envmanager,
+    )
 
 
 def _cmd_exec(
@@ -300,7 +306,12 @@ def _cmd_exec(
     ref = parse_ref(args.package)
     package = resolve_one(paths, ref)
     return exec_program(
-        package, args.program, args.args, no_env=no_env, force_isolated=force_isolated
+        package,
+        args.program,
+        args.args,
+        no_env=no_env,
+        force_isolated=force_isolated,
+        envmanager=paths.envmanager,
     )
 
 
@@ -311,7 +322,11 @@ def _cmd_shell(
     ref = parse_ref(args.package)
     package = resolve_one(paths, ref)
     return shell_package(
-        package, args.shell_command, no_env=no_env, force_isolated=force_isolated
+        package,
+        args.shell_command,
+        no_env=no_env,
+        force_isolated=force_isolated,
+        envmanager=paths.envmanager,
     )
 
 

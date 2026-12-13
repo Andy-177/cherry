@@ -161,8 +161,8 @@ cherry list search @examplea           # 搜索作者
 * `install` / `uninstall` 默认逐项询问 `y/n`；`-y` / `--yes` 自动确认，
   `-n` / `--no` 自动取消。
 * `run` / `exec` / `shell` 支持 `--no-env` / `-nenv`：忽略 `env.lua` 里
-  `envconfig` / `areaconfig` 返回的环境变量，但仍然解析 `main`。参数可以写在命令
-  任意位置。
+  `envconfig` / `areaconfig` 返回的环境变量，但仍然解析 `main`；`chconfig.lua`
+  里 `envmanager` 的规则不受影响。参数可以写在命令任意位置。
 * 同样支持 `--force-area` / `-area`：无视 `env.lua` 用的是哪种配置函数，强制按
   `areaconfig` 的隔离模式执行；`--force-env` / `-env` 则强制按 `envconfig` 的
   叠加模式执行。两者不能同时使用。
@@ -403,13 +403,16 @@ main("bin/main.exe")
   **叠加**这张表；
 * 调用过 `areaconfig` 后，子进程环境会被这张表 **完全替换**，不再继承任何系统
   环境变量，适合需要完全隔离、避免变量污染的软件包；
-* 同一个 `env.lua` 里同时调用两者时，以最后一次调用的模式为准；
+* 同一 `env.lua` 里同时调用两者时，以最后一次调用的模式为准；
+* `chconfig.lua` 里的 `envmanager` 可以在不修改 `env.lua` 的前提下追加或替换这些
+  环境变量，详见“配置：chconfig.lua”；
 * 命令行 `--force-area` / `-area` 会强制所有环境配置按 `areaconfig` 处理；
   `--force-env` / `-env` 会强制所有环境配置按 `envconfig` 处理；两者不能同时
   使用，`--no-env` 的优先级最高；
 * 两者都没调用时子进程继承系统环境；
 * `main` 指定的是相对 `software/` 的路径，`run` 会据此执行主程序；
-* `--no-env` / `-nenv` 只丢弃 `envconfig` / `areaconfig` 的结果，仍然会解析 `main`。
+* `--no-env` / `-nenv` 只丢弃 `envconfig` / `areaconfig` 的结果，仍然会解析 `main`；
+  `chconfig` 的 `envmanager` 仍然生效。
 
 ### uninstall.lua
 
@@ -604,7 +607,63 @@ chconfig(config)
 ```
 
 相对路径会相对于配置文件所在目录解析。配置脚本与 `env.lua` / `install.lua` 互不
-通用，唯一的公共能力是 `pyeval`。
+通用：配置脚本额外拥有 `chconfig` 和 `envmanager`，包脚本则各自拥有自己的专属
+函数，唯一的公共能力是 `pyeval`。
+
+### 运行环境管理：envmanager
+
+`envmanager` 用来在不修改软件包的前提下管理 `run` / `exec` / `shell` 的环境。
+它只影响 cherry 启动的子进程，不会修改系统环境，也不会改写任何 `env.lua`；规则
+按脚本里的调用顺序依次生效。
+
+```lua
+local config = {
+    cherry_path = pyeval("__import__('pathlib').Path.home() / 'cherry'")
+}
+
+-- 给 examplea@example 的所有版本叠加变量
+envmanager.env.override({name = "example", author = "examplea"}, {
+    FOO = "1",
+})
+
+-- 只对 1.0.0 生效：忽略它自己的 envconfig，改用这里的环境
+envmanager.env.cover({name = "example", author = "examplea", version = "1.0.0"}, {
+    ONLY = "1",
+})
+
+-- area 版本对应 areaconfig 的隔离模式
+envmanager.area.override({name = "tool", author = "examplea"}, {TOOL = "1"})
+envmanager.area.cover({name = "tool", author = "examplea"}, {ONLY_TOOL = "1"})
+
+-- 所有包共享的基础环境层
+envmanager.global.override({GLOBAL = "1"})  -- 系统环境 + GLOBAL
+envmanager.global.cover({GLOBAL = "1"})     -- 只用 GLOBAL，忽略系统环境
+
+chconfig(config)
+```
+
+| 调用 | 最终环境 |
+| --- | --- |
+| `envmanager.env.override(selector, env)` | 系统环境 + 包自身环境 + `env` |
+| `envmanager.env.cover(selector, env)` | 系统环境 + `env`（忽略包自身环境） |
+| `envmanager.area.override(selector, env)` | 包自身环境 + `env`（忽略系统环境） |
+| `envmanager.area.cover(selector, env)` | 只有 `env`（忽略包自身环境和系统环境） |
+| `envmanager.global.override(env)` | 把 `env` 叠加到系统环境，作为所有包的“系统层” |
+| `envmanager.global.cover(env)` | 用 `env` 取代系统环境，作为所有包的“系统层” |
+
+* `selector` 必须有非空的 `name` 和 `author`；`version` 可选，省略时匹配该作者下
+  该软件名的所有版本；
+* `env.*` / `area.*` 相当于在 `env.lua` 末尾追加一次 `envconfig` / `areaconfig`，
+  规则本身决定最终是叠加系统环境还是隔离系统环境；
+* 多条规则命中同一个包时按调用顺序依次应用，后面的 `cover` / `override` 会继续
+  作用于前一条的结果；
+* `env` 的值转换规则与 `envconfig` 一致：`nil` → `""`，`true` / `false` →
+  `"1"` / `"0"`，其余用 `str()`；
+* `global` 只改变“系统层”：包自己的 `envconfig` 仍会叠加在它上面；`areaconfig`
+  仍然忽略系统层，因此也不会使用 `global` 设置的环境；
+* `--force-area` / `--force-env` 只影响 `env.lua` 里的环境函数，`envmanager` 的
+  `env` / `area` 规则仍按自身规则生效；
+* `--no-env` / `-nenv` 只忽略 `env.lua` 的环境，`envmanager` 仍然生效。
 
 ### 环境变量覆盖
 

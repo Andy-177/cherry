@@ -21,8 +21,9 @@ if str(ROOT) not in sys.path:
 from cherry import dkb, install_tools  # noqa: E402
 from cherry.cache import clean_cache  # noqa: E402
 from cherry.cli import _extract_env_flags, main as cli_main  # noqa: E402
-from cherry.config import CherryPaths  # noqa: E402
+from cherry.config import CherryPaths, load_paths  # noqa: E402
 from cherry.devbox import devbox  # noqa: E402
+from cherry.envmanager import EnvManager  # noqa: E402
 from cherry.errors import (  # noqa: E402
     CherryError,
     InstallError,
@@ -945,6 +946,282 @@ main("main.bat")
         self.assertEqual(run.call_args.kwargs["cwd"], str(self.target / "software"))
         self.assertIs(run.call_args.kwargs["shell"], True)
 
+    def test_envmanager_applies_to_run(self) -> None:
+        manager = EnvManager()
+        manager.env.override(
+            {"name": "example", "author": "examplea"},
+            {"CHERRY_MANAGED": "yes"},
+        )
+        with (
+            mock.patch.dict(os.environ, {"CHERRY_SYSTEM_ONLY": "1"}),
+            mock.patch("cherry.execute.subprocess.run", return_value=self._completed()) as run,
+        ):
+            run_package(resolve_one(self.paths, parse_ref("example")), [], envmanager=manager)
+
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["CHERRY_SYSTEM_ONLY"], "1")
+        self.assertEqual(env["CHERRY_TEST"], "yes")
+        self.assertEqual(env["CHERRY_MANAGED"], "yes")
+
+    def test_envmanager_applies_without_env_lua(self) -> None:
+        manager = EnvManager()
+        manager.env.override(
+            {"name": "example", "author": "examplea"},
+            {"CHERRY_MANAGED": "yes"},
+        )
+        with (
+            mock.patch.dict(os.environ, {"CHERRY_SYSTEM_ONLY": "1"}),
+            mock.patch("cherry.execute.subprocess.run", return_value=self._completed()) as run,
+        ):
+            run_package(
+                resolve_one(self.paths, parse_ref("example")),
+                [],
+                no_env=True,
+                envmanager=manager,
+            )
+
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["CHERRY_SYSTEM_ONLY"], "1")
+        self.assertEqual(env["CHERRY_MANAGED"], "yes")
+        self.assertNotIn("CHERRY_TEST", env)
+
+
+class EnvManagerTests(unittest.TestCase):
+    def _resolve(
+        self,
+        manager: EnvManager,
+        *,
+        package_env: dict[str, str] | None = None,
+        isolated: bool = False,
+        configured: bool = True,
+        version: str = "1.0.0",
+        author: str = "examplea",
+        name: str = "example",
+        system: dict[str, str] | None = None,
+    ) -> dict[str, str] | None:
+        return manager.resolve(
+            author=author,
+            name=name,
+            version=version,
+            package_env=package_env or {},
+            isolated=isolated,
+            configured=configured,
+            system_env={} if system is None else system,
+        )
+
+    def test_env_override_overlays_package_env(self) -> None:
+        manager = EnvManager()
+        manager.env.override(
+            {"name": "example", "author": "examplea"},
+            {"EXTRA": "1", "BOOL": True},
+        )
+
+        env = self._resolve(
+            manager,
+            package_env={"PKG": "p"},
+            system={"SYS": "s"},
+        )
+
+        self.assertEqual(env, {"SYS": "s", "PKG": "p", "EXTRA": "1", "BOOL": "1"})
+
+    def test_env_cover_replaces_package_env_keeps_system(self) -> None:
+        manager = EnvManager()
+        manager.env.cover(
+            {"name": "example", "author": "examplea"},
+            {"ONLY": "yes"},
+        )
+
+        env = self._resolve(
+            manager,
+            package_env={"PKG": "p"},
+            system={"SYS": "s"},
+        )
+
+        self.assertEqual(env, {"SYS": "s", "ONLY": "yes"})
+
+    def test_area_override_ignores_system(self) -> None:
+        manager = EnvManager()
+        manager.area.override(
+            {"name": "example", "author": "examplea"},
+            {"EXTRA": "1"},
+        )
+
+        env = self._resolve(
+            manager,
+            package_env={"PKG": "p"},
+            isolated=True,
+            system={"SYS": "s"},
+        )
+
+        self.assertEqual(env, {"PKG": "p", "EXTRA": "1"})
+
+    def test_area_cover_uses_only_manager_env(self) -> None:
+        manager = EnvManager()
+        manager.area.cover(
+            {"name": "example", "author": "examplea"},
+            {"ONLY": "yes"},
+        )
+
+        env = self._resolve(
+            manager,
+            package_env={"PKG": "p"},
+            isolated=True,
+            system={"SYS": "s"},
+        )
+
+        self.assertEqual(env, {"ONLY": "yes"})
+
+    def test_version_selector_limits_rule(self) -> None:
+        manager = EnvManager()
+        manager.env.override(
+            {"name": "example", "author": "examplea"},
+            {"ALL": "1"},
+        )
+        manager.env.override(
+            {"name": "example", "author": "examplea", "version": "1.0.0"},
+            {"ONE": "1"},
+        )
+
+        same = self._resolve(manager, version="1.0.0")
+        other = self._resolve(manager, version="2.0.0")
+
+        self.assertEqual(same, {"ALL": "1", "ONE": "1"})
+        self.assertEqual(other, {"ALL": "1"})
+
+    def test_rules_apply_in_registration_order(self) -> None:
+        manager = EnvManager()
+        manager.env.override(
+            {"name": "example", "author": "examplea"},
+            {"A": "1"},
+        )
+        manager.env.cover(
+            {"name": "example", "author": "examplea"},
+            {"B": "2"},
+        )
+        self.assertEqual(self._resolve(manager), {"B": "2"})
+
+        manager = EnvManager()
+        manager.env.cover(
+            {"name": "example", "author": "examplea"},
+            {"B": "2"},
+        )
+        manager.env.override(
+            {"name": "example", "author": "examplea"},
+            {"A": "1"},
+        )
+        self.assertEqual(self._resolve(manager), {"A": "1", "B": "2"})
+
+    def test_global_override_is_base_layer(self) -> None:
+        manager = EnvManager()
+        getattr(manager, "global").override({"GLOB": "1"})
+
+        env = self._resolve(
+            manager,
+            package_env={"PKG": "p"},
+            system={"SYS": "s"},
+        )
+
+        self.assertEqual(env, {"SYS": "s", "GLOB": "1", "PKG": "p"})
+
+    def test_global_cover_replaces_system_base(self) -> None:
+        manager = EnvManager()
+        getattr(manager, "global").cover({"GLOB": "1"})
+
+        env = self._resolve(
+            manager,
+            package_env={"PKG": "p"},
+            system={"SYS": "s"},
+        )
+
+        self.assertEqual(env, {"GLOB": "1", "PKG": "p"})
+
+    def test_global_is_ignored_by_area_package(self) -> None:
+        manager = EnvManager()
+        getattr(manager, "global").override({"GLOB": "1"})
+
+        env = self._resolve(
+            manager,
+            package_env={"PKG": "p"},
+            isolated=True,
+            system={"SYS": "s"},
+        )
+
+        self.assertEqual(env, {"PKG": "p"})
+
+    def test_global_composes_with_package_rule(self) -> None:
+        manager = EnvManager()
+        getattr(manager, "global").override({"GLOB": "1"})
+        manager.env.cover(
+            {"name": "example", "author": "examplea"},
+            {"ONLY": "yes"},
+        )
+
+        env = self._resolve(
+            manager,
+            package_env={"PKG": "p"},
+            system={"SYS": "s"},
+        )
+
+        self.assertEqual(env, {"SYS": "s", "GLOB": "1", "ONLY": "yes"})
+
+    def test_selector_requires_name_and_author(self) -> None:
+        manager = EnvManager()
+        with self.assertRaises(CherryError):
+            manager.env.override({"name": "example"}, {})
+        with self.assertRaises(CherryError):
+            manager.env.override({"author": "examplea"}, {})
+
+    def test_no_rules_keep_legacy_behavior(self) -> None:
+        manager = EnvManager()
+        self.assertIsNone(self._resolve(manager, configured=False))
+        self.assertEqual(
+            self._resolve(manager, package_env={"PKG": "p"}, system={"SYS": "s"}),
+            {"SYS": "s", "PKG": "p"},
+        )
+        self.assertEqual(
+            self._resolve(
+                manager,
+                package_env={"PKG": "p"},
+                isolated=True,
+                system={"SYS": "s"},
+            ),
+            {"PKG": "p"},
+        )
+
+    def test_unmatched_package_keeps_legacy_behavior(self) -> None:
+        manager = EnvManager()
+        manager.env.override(
+            {"name": "other", "author": "other"},
+            {"OTHER": "1"},
+        )
+        self.assertIsNone(self._resolve(manager, configured=False))
+
+
+class ChconfigEnvManagerTests(BaseCase):
+    def test_load_paths_collects_envmanager(self) -> None:
+        config = self.temp / "chconfig.lua"
+        config.write_text(
+            """
+local config = { cherry_path = "home" }
+envmanager.env.override({name="example", author="examplea"}, {MANAGED="yes"})
+envmanager.global.cover({GLOBAL="yes"})
+chconfig(config)
+""",
+            encoding="utf-8",
+        )
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            paths = load_paths(config, create=False)
+
+        self.assertEqual(paths.root, (self.temp / "home").resolve())
+        rules = paths.envmanager.package_rules
+        self.assertEqual(len(rules), 1)
+        self.assertEqual(rules[0].selector.name, "example")
+        self.assertEqual(rules[0].selector.author, "examplea")
+        self.assertIsNone(rules[0].selector.version)
+        self.assertEqual(rules[0].env, {"MANAGED": "yes"})
+        self.assertEqual(len(paths.envmanager.global_ops), 1)
+
 
 class CliFlagTests(unittest.TestCase):
     def test_extract_force_area(self) -> None:
@@ -979,15 +1256,24 @@ class CliFlagTests(unittest.TestCase):
 
     def test_main_passes_force_area_to_run(self) -> None:
         package = object()
+        manager = object()
+        paths = mock.Mock()
+        paths.envmanager = manager
         with (
-            mock.patch("cherry.cli.load_paths", return_value=object()),
+            mock.patch("cherry.cli.load_paths", return_value=paths),
             mock.patch("cherry.cli.resolve_one", return_value=package),
             mock.patch("cherry.cli.run_package", return_value=0) as run,
         ):
             code = cli_main(["run", "example", "--force-area"])
 
         self.assertEqual(code, 0)
-        run.assert_called_once_with(package, [], no_env=False, force_isolated=True)
+        run.assert_called_once_with(
+            package,
+            [],
+            no_env=False,
+            force_isolated=True,
+            envmanager=manager,
+        )
 
     def test_main_rejects_conflicting_force_flags(self) -> None:
         output = io.StringIO()

@@ -19,11 +19,12 @@ cherry 的所有运行产物都在这个根目录下：
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from . import dkb
+from .envmanager import EnvManager
 from .errors import CherryError
 from .lua import run_script, table_to_dict
 
@@ -42,6 +43,7 @@ class CherryPaths:
 
     config_file: Path
     root: Path
+    envmanager: EnvManager = field(default_factory=EnvManager)
 
     @property
     def store(self) -> Path:
@@ -97,7 +99,9 @@ def load_paths(config_path: Path | str | None = None, *, create: bool = True) ->
     测试或脚本可以用环境变量 ``CHERRY_PATH`` 直接指定根目录；此时不会读取或
     创建 ``chconfig.lua``。``CHERRY_CONFIG`` 可以覆盖配置文件位置。
     """
-    config_file = Path(config_path).expanduser() if config_path is not None else default_config_path()
+    config_file = (
+        Path(config_path).expanduser() if config_path is not None else default_config_path()
+    )
 
     env_root = os.environ.get("CHERRY_PATH")
     if env_root:
@@ -116,11 +120,16 @@ def load_paths(config_path: Path | str | None = None, *, create: bool = True) ->
             raise CherryError(f"无法创建 cherry 配置文件 {config_file}: {exc}") from exc
 
     collected: dict[str, Any] = {}
+    envmanager = EnvManager()
 
     def chconfig(table: Any) -> None:
         collected.update(table_to_dict(table))
 
     namespace = dkb.expression_namespace(None, dkb.system(), None)
-    run_script(config_file, namespace=namespace, globals_={"chconfig": chconfig})
+    run_script(
+        config_file,
+        namespace=namespace,
+        globals_={"chconfig": chconfig, "envmanager": envmanager},
+    )
     root = _coerce_root(collected.get("cherry_path"), config_file)
-    return CherryPaths(config_file=config_file, root=root)
+    return CherryPaths(config_file=config_file, root=root, envmanager=envmanager)

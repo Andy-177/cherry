@@ -68,6 +68,15 @@ chconfig(config)
 
 和env类似，执行chconfig函数后python也会拿到配置表，然后cherry_path自然就算cherry的默认文件夹了，也就是cherry文件夹默认是 ~/cherry ，上面的cherry配置和env以及install也是不通用的，当然pyeval除外，还是要靠表达式求值
 
+chconfig里还有envmanager，用于在不修改env.lua和系统环境的前提下管理软件包运行环境，规则按调用顺序生效：
+envmanager.env.override({name="软件名",author="作者名",version="可选版本"},环境变量表)  -- 叠加到该包的envconfig上，没写version时对该软件名的所有版本生效
+envmanager.env.cover({name="软件名",author="作者名"},环境变量表)  -- 忽略该包自己的envconfig，改用这里的环境变量，系统环境仍然保留
+envmanager.area.override({name="软件名",author="作者名"},环境变量表)  -- 叠加到该包的areaconfig上，最终隔离系统环境
+envmanager.area.cover({name="软件名",author="作者名"},环境变量表)  -- 忽略该包自己的areaconfig，只使用这里的环境变量
+envmanager.global.override(环境变量表)  -- 所有包的系统层变成 系统环境+这里的环境变量
+envmanager.global.cover(环境变量表)  -- 所有包的系统层变成 这里的环境变量，忽略系统环境
+selector里的name和author必填，version可选；envmanager.env和envmanager.area相当于在env.lua末尾追加一次envconfig/areaconfig，所以规则自己决定最终是叠加还是隔离系统环境；global只改变系统层，envconfig仍会叠加，areaconfig仍然忽略系统层；多条规则命中同一个包时按调用顺序依次应用；环境变量的值转换和envconfig一致
+
 包的安装过程是这样，先提取软件包里的内容物到 cherry/cache/软件包sha256@时间戳 里，然后执行install.lua；install.lua里调用dl/unzip/push/copy时会使用包里的cache文件夹，调用dkrun时会执行对应配方，最后安装进store；packer和install互不依赖，只需要一份内容的包可以直接在software里放好文件，只调用install，如果要使用执行env.lua获取并配置好环境变量后再使用
 
 使用cherry install 软件包 安装软件包，软件包的后缀名为zip或者chy，chy格式就是zip包前面加上63 68 79这个16进制魔数而已
@@ -90,7 +99,7 @@ store文件夹在 cherry/store里
 使用cherry shell 软件包 主命令 子命令 或cherry sh 软件包 主命令 子命令 相当于 切换cwd到软件包所在的software目录下然后执行shell的命令，当然有env并且cherry获取到envconfig或areaconfig的话那么这个cwd同时还在软件包的env里，envconfig会在系统环境变量上叠加，areaconfig会完全覆盖系统的环境变量
 使用cherry exec 软件包 程序相对于software的路径 子命令 在软件包环境变量下执行程序并传入子命令，envconfig叠加到系统环境，areaconfig完全替换系统环境
 使用cherry run 软件包 子命令 相当于执行cherry exec 软件包 env里声明的主程序路径 子命令
-使用--no-env或-nenv参数可以忽略env.lua里的envconfig和areaconfig返回的结果
+使用--no-env或-nenv参数可以忽略env.lua里的envconfig和areaconfig返回的结果，但不会影响chconfig里的envmanager
 使用--force-area或-area参数可以强制env.lua里的所有环境配置按areaconfig处理，使用--force-env或-env参数可以强制所有环境配置按envconfig处理，两者不能同时使用
 使用cherry uninstall 软件包 即可卸载软件包，卸载前会让按y或n，使用-y或-n可以非交互式的进行；确认后会先执行软件包里的uninstall.lua（如果有），再删除软件包
 使用cherry clean会删除cache里的所有缓存软件包，也就是cache下的所有文件夹；直接放在cache根目录下的文件不会被删除，删除失败时会继续清理其它文件夹并报告失败项
