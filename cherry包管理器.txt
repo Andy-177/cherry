@@ -48,7 +48,8 @@ local env = {
 envconfig(env)
 main("主程序相对于software文件夹的位置")
 
-当cherry使用这个软件的时候会执行这个lua，lua里面执行envconfig让python拿到里面的键值对，即key = value
+当cherry使用这个软件的时候会执行这个lua，lua里面执行envconfig让python拿到里面的键值对，即key = value；envconfig会在系统环境变量基础上叠加这些键值对
+areaconfig的用法和envconfig完全一样，但areaconfig会忽略系统环境变量，完全使用内部设定的环境变量，避免变量污染；同一个env.lua里同时调用两者时，以最后一次调用的模式为准
 main是设置这个软件包的主程序，比如主程序是software\\bin\\main.exe，那么main就可以写成main("bin/main.exe")，cherry在执行这个lua时会获取到主程序的
 
 env.lua和install.lua虽然都是包脚本，但是env.lua和install.lua唯一都有的函数只有pyeval函数用于执行python表达式，其他函数是不通用的，比如env不能用packer()或dkrun()函数，因为那是安装器才能用的，同理install也无法找到software()这个函数，因为这是env专有的
@@ -85,10 +86,10 @@ store文件夹在 cherry/store里
 
 注意，下面命令中涉及包名的当没有指定版本号的时候默认选最新的
 使用cherry run 软件包 执行对应名字的软件包，如果有重名软件包，使用cherry run 作者名@软件包名 就可以执行，如果想使用特定版本，使用cherry run 作者名@软件包名:版本号 即可使用特定版本，运行软件包会自动执行这个软件包的env.lua
-使用cherry shell 软件包 主命令 子命令 或cherry sh 软件包 主命令 子命令 相当于 切换cwd到软件包所在的software目录下然后执行shell的命令，当然有env并且cherry获取到envconfig的话那么这个cwd同时还在软件包的env里，软件包的env会在exec里暂时完全覆盖系统的环境变量
-使用cherry exec 软件包 程序相对于software的路径 子命令 系统环境变量暂时被替换成软件包环境变量，执行程序并传入子命令
+使用cherry shell 软件包 主命令 子命令 或cherry sh 软件包 主命令 子命令 相当于 切换cwd到软件包所在的software目录下然后执行shell的命令，当然有env并且cherry获取到envconfig或areaconfig的话那么这个cwd同时还在软件包的env里，envconfig会在系统环境变量上叠加，areaconfig会完全覆盖系统的环境变量
+使用cherry exec 软件包 程序相对于software的路径 子命令 在软件包环境变量下执行程序并传入子命令，envconfig叠加到系统环境，areaconfig完全替换系统环境
 使用cherry run 软件包 子命令 相当于执行cherry exec 软件包 env里声明的主程序路径 子命令
-使用--no-env或-nenv参数可以忽略env.lua里的envconfig返回的结果
+使用--no-env或-nenv参数可以忽略env.lua里的envconfig和areaconfig返回的结果
 使用cherry uninstall 软件包 即可卸载软件包，卸载前会让按y或n，使用-y或-n可以非交互式的进行；确认后会先执行软件包里的uninstall.lua（如果有），再删除软件包
 使用cherry clean会删除cache里的所有缓存软件包，也就是cache下的所有文件夹；直接放在cache根目录下的文件不会被删除，删除失败时会继续清理其它文件夹并报告失败项
 使用cherry list可以列出所有已安装的软件包，使用cherry list search 软件包 可以搜索软件包，不论直接list还是search都会在软件包下显示desc的内容，使用-ninfo或--no-info可以不显示desc

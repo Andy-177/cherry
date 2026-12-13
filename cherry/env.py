@@ -18,13 +18,16 @@ class EnvInfo:
     env: dict[str, str] = field(default_factory=dict)
     main: str | None = None
     configured: bool = False
+    isolated: bool = False
 
 
 def load_env(package_path: Path, *, no_env: bool = False) -> EnvInfo:
     """执行软件包根目录下的 ``env.lua``。
 
-    ``envconfig`` 收到的键值对会转换成字符串环境变量；``main`` 记录主程序
-    相对 ``software`` 的路径。``no_env`` 只丢弃环境变量，``main`` 仍会保留。
+    ``envconfig`` / ``areaconfig`` 收到的键值对会转换成字符串环境变量；
+    ``envconfig`` 在系统环境上叠加，``areaconfig`` 会完全替换系统环境；
+    ``main`` 记录主程序相对 ``software`` 的路径。``no_env`` 只丢弃环境变量，
+    ``main`` 仍会保留。
     """
     package_path = Path(package_path)
     script = package_path / "env.lua"
@@ -35,11 +38,19 @@ def load_env(package_path: Path, *, no_env: bool = False) -> EnvInfo:
     env: dict[str, str] = {}
     main_holder: dict[str, str] = {}
     configured: list[bool] = []
+    isolated = [False]
 
-    def envconfig(table: Any) -> None:
+    def _configure(table: Any, *, isolate: bool) -> None:
         configured.append(True)
+        isolated[0] = isolate
         for key, value in table_to_dict(table).items():
             env[str(key)] = env_value_to_str(value)
+
+    def envconfig(table: Any) -> None:
+        _configure(table, isolate=False)
+
+    def areaconfig(table: Any) -> None:
+        _configure(table, isolate=True)
 
     def set_main(value: Any) -> None:
         text = "" if value is None else str(value).strip()
@@ -59,6 +70,7 @@ def load_env(package_path: Path, *, no_env: bool = False) -> EnvInfo:
             globals_={
                 "software": software,
                 "envconfig": envconfig,
+                "areaconfig": areaconfig,
                 "main": set_main,
             },
         )
@@ -70,4 +82,5 @@ def load_env(package_path: Path, *, no_env: bool = False) -> EnvInfo:
         env={} if no_env else dict(env),
         main=main_holder.get("main"),
         configured=is_configured and not no_env,
+        isolated=isolated[0] and not no_env,
     )

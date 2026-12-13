@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from typing import Sequence
@@ -13,7 +14,12 @@ from .store import InstalledPackage
 
 def _package_env(package: InstalledPackage, no_env: bool) -> tuple[EnvInfo, dict[str, str] | None]:
     info = load_env(package.path, no_env=no_env)
-    env = dict(info.env) if info.configured and not no_env else None
+    if not info.configured or no_env:
+        return info, None
+    if info.isolated:
+        env = dict(info.env)
+    else:
+        env = {**os.environ, **info.env}
     return info, env
 
 

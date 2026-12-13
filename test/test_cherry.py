@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -68,6 +69,7 @@ def make_files(
     env: bool = True,
     install: bool = True,
     install_lua: str | None = None,
+    env_lua: str | None = None,
 ) -> dict[str, bytes]:
     files: dict[str, bytes] = {
         "manifest.json": json.dumps(manifest, ensure_ascii=False).encode("utf-8"),
@@ -78,7 +80,7 @@ def make_files(
         f"softwares/{SYSTEM}/tool.bat": b"@echo off\r\necho tool\r\n",
     }
     if env:
-        files["env.lua"] = ENV_LUA.encode("utf-8")
+        files["env.lua"] = (env_lua if env_lua is not None else ENV_LUA).encode("utf-8")
     if install:
         files["install.lua"] = (install_lua if install_lua is not None else INSTALL_LUA).encode(
             "utf-8"
@@ -846,6 +848,54 @@ class ExecuteTests(BaseCase):
         self.assertEqual(Path(kwargs["cwd"]), self.target / "software")
         self.assertEqual(kwargs["env"]["CHERRY_TEST"], "yes")
         self.assertEqual(kwargs["env"]["CHERRY_MAIN"], str(self.target / "software"))
+
+    def test_envconfig_overlays_system_env(self) -> None:
+        with (
+            mock.patch.dict(os.environ, {"CHERRY_SYSTEM_ONLY": "1"}),
+            mock.patch("cherry.execute.subprocess.run", return_value=self._completed()) as run,
+        ):
+            run_package(resolve_one(self.paths, parse_ref("example")), [])
+
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["CHERRY_SYSTEM_ONLY"], "1")
+        self.assertEqual(env["CHERRY_TEST"], "yes")
+
+    def _install_area_package(self) -> Path:
+        env_lua = """local env = {
+    CHERRY_TEST = "isolated",
+    CHERRY_MAIN = software()
+}
+areaconfig(env)
+main("main.bat")
+"""
+        files = make_files(manifest(name="area"), env_lua=env_lua)
+        package = self.temp / "area-env.zip"
+        write_zip(package, files)
+        return self.install(package)
+
+    def test_areaconfig_replaces_system_env(self) -> None:
+        target = self._install_area_package()
+        package = resolve_one(self.paths, parse_ref("area"))
+        with (
+            mock.patch.dict(os.environ, {"CHERRY_SYSTEM_ONLY": "1"}),
+            mock.patch("cherry.execute.subprocess.run", return_value=self._completed()) as run,
+        ):
+            run_package(package, [])
+
+        self.assertEqual(
+            run.call_args.kwargs["env"],
+            {
+                "CHERRY_TEST": "isolated",
+                "CHERRY_MAIN": str(target / "software"),
+            },
+        )
+
+    def test_no_env_ignores_areaconfig(self) -> None:
+        self._install_area_package()
+        package = resolve_one(self.paths, parse_ref("area"))
+        with mock.patch("cherry.execute.subprocess.run", return_value=self._completed()) as run:
+            run_package(package, [], no_env=True)
+        self.assertIsNone(run.call_args.kwargs["env"])
 
     def test_no_env_keeps_system_env(self) -> None:
         with mock.patch("cherry.execute.subprocess.run", return_value=self._completed()) as run:

@@ -161,7 +161,8 @@ cherry list search @examplea           # 搜索作者
 * `install` / `uninstall` 默认逐项询问 `y/n`；`-y` / `--yes` 自动确认，
   `-n` / `--no` 自动取消。
 * `run` / `exec` / `shell` 支持 `--no-env` / `-nenv`：忽略 `env.lua` 里
-  `envconfig` 返回的环境变量，但仍然解析 `main`。参数可以写在命令任意位置。
+  `envconfig` / `areaconfig` 返回的环境变量，但仍然解析 `main`。参数可以写在命令
+  任意位置。
 
 ## 快速开始
 
@@ -374,14 +375,15 @@ install()
 
 ### env.lua
 
-`env.lua` 可选，文件名不能改，用于描述软件包的运行环境。它由 cherry 注入四个专属
+`env.lua` 可选，文件名不能改，用于描述软件包的运行环境。它由 cherry 注入五个专属
 能力：
 
 | 函数 | 说明 |
 | --- | --- |
 | `pyeval(expr)` | 同 `install.lua`，求值 Python 表达式 |
 | `software()` | 返回当前包 `software/` 目录的绝对路径 |
-| `envconfig(table)` | 交出环境变量表，键值会被转换成字符串 |
+| `envconfig(table)` | 交出环境变量表，叠加到系统环境上，键值会被转换成字符串 |
+| `areaconfig(table)` | 用法同 `envconfig`，但完全替换系统环境，避免变量污染 |
 | `main(path)` | 声明主程序路径，**相对 `software/`** |
 
 ```lua
@@ -392,12 +394,16 @@ envconfig(env)
 main("bin/main.exe")
 ```
 
-* `envconfig` 的值会转成字符串：`nil` → `""`，`true` / `false` → `"1"` / `"0"`，
-  其余用 `str()`；
-* 只要调用过 `envconfig`，`run` / `exec` / `shell` 启动的子进程环境会被这张表
-  **完全替换**（不再继承系统环境）；没调用时子进程继承系统环境；
+* `envconfig` / `areaconfig` 的值会转成字符串：`nil` → `""`，
+  `true` / `false` → `"1"` / `"0"`，其余用 `str()`；
+* 调用过 `envconfig` 后，`run` / `exec` / `shell` 启动的子进程环境会在系统环境上
+  **叠加**这张表；
+* 调用过 `areaconfig` 后，子进程环境会被这张表 **完全替换**，不再继承任何系统
+  环境变量，适合需要完全隔离、避免变量污染的软件包；
+* 同一个 `env.lua` 里同时调用两者时，以最后一次调用的模式为准；
+* 两者都没调用时子进程继承系统环境；
 * `main` 指定的是相对 `software/` 的路径，`run` 会据此执行主程序；
-* `--no-env` / `-nenv` 只丢弃 `envconfig` 的结果，仍然会解析 `main`。
+* `--no-env` / `-nenv` 只丢弃 `envconfig` / `areaconfig` 的结果，仍然会解析 `main`。
 
 ### uninstall.lua
 
@@ -425,8 +431,8 @@ runshell(pyeval("__import__('pathlib').Path.home()"), {"echo", "hello"})
 
 `install.lua` / `env.lua` / `uninstall.lua` 共有的函数只有 `pyeval`：
 `dl` / `unzip` / `push` / `copy` / `dkrun` / `packer` / `install` 只存在于安装阶段，
-`software` / `envconfig` / `main` 只存在于运行阶段。`runshell` 在安装和卸载阶段
-都存在，但签名不同：安装脚本是 `runshell(command)`，工作目录固定为包内 `cache/`；
+`software` / `envconfig` / `areaconfig` / `main` 只存在于运行阶段。`runshell`
+在安装和卸载阶段都存在，但签名不同：安装脚本是 `runshell(command)`，工作目录固定为包内 `cache/`；
 卸载脚本是 `runshell(cwd, command)`，必须自己指定工作目录。
 
 ## 安装流程
@@ -530,8 +536,9 @@ cherry run example --help          # --help 传给软件包主程序
 cherry run examplea@example:1.0.0 arg1 arg2
 ```
 
-当前工作目录是软件包的 `software/`。若 `env.lua` 调用了 `envconfig`，子进程环境被
-替换成该表；否则继承系统环境。若软件包没有 `env.lua`，或 `env.lua` 没有调用
+当前工作目录是软件包的 `software/`。若 `env.lua` 调用了 `envconfig`，子进程环境会
+在系统环境上叠加该表；若调用了 `areaconfig`，则只使用该表、完全忽略系统环境；
+都没调用时继承系统环境。若软件包没有 `env.lua`，或 `env.lua` 没有调用
 `main()`，`run` 会报错并提示没有设置主程序。
 
 ### exec
