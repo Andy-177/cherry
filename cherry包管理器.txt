@@ -53,7 +53,8 @@ areaconfig的用法和envconfig完全一样，但areaconfig会忽略系统环境
 使用cherry run、exec或shell时加上--force-area或-area可以强制所有环境配置按areaconfig处理，加上--force-env或-env可以强制所有环境配置按envconfig处理，两者不能同时使用，--no-env或-nenv优先级最高
 main是设置这个软件包的主程序，比如主程序是software\\bin\\main.exe，那么main就可以写成main("bin/main.exe")，cherry在执行这个lua时会获取到主程序的
 
-env.lua和install.lua虽然都是包脚本，但是env.lua和install.lua唯一都有的函数只有pyeval函数用于执行python表达式，其他函数是不通用的，比如env不能用packer()或dkrun()函数，因为那是安装器才能用的，同理install也无法找到software()这个函数，因为这是env专有的
+env.lua和install.lua虽然都是包脚本，但是公共函数只有pyeval和packname：pyeval用于执行python表达式，packname用于把包名解析成表；其他函数是不通用的，比如env不能用packer()或dkrun()函数，因为那是安装器才能用的，同理install也无法找到software()这个函数，因为这是env专有的
+packname("作者名@软件名[:版本号]")会直接返回表，例如packname("example@tool")返回{name="tool",author="example"}，packname("example@tool:v6.7")返回{name="tool",author="example",version="v6.7"}；必须至少写成作者名@软件名，packname("tool")、packname("@example")这种会报错；没有版本号时表里没有version字段
 
 uninstall.lua是可选的卸载脚本，文件名必须是uninstall.lua，安装时会和其他根文件一起进入store，执行cherry uninstall时会在删除软件包之前执行它，脚本失败会让卸载失败并保留软件包
 uninstall.lua里一般只用两个函数，pyeval和其他脚本一样，runshell需要传入工作目录和命令：runshell(cwd,command)，比如 runshell(pyeval("__import__('pathlib').Path.home()"),{"echo","hello"}) 就是在用户home目录执行echo hello
@@ -66,7 +67,7 @@ local config = {
 }
 chconfig(config)
 
-和env类似，执行chconfig函数后python也会拿到配置表，然后cherry_path自然就算cherry的默认文件夹了，也就是cherry文件夹默认是 ~/cherry ，上面的cherry配置和env以及install也是不通用的，当然pyeval除外，还是要靠表达式求值
+和env类似，执行chconfig函数后python也会拿到配置表，然后cherry_path自然就算cherry的默认文件夹了，也就是cherry文件夹默认是 ~/cherry ，上面的cherry配置和env以及install也是不通用的，当然pyeval和packname除外，还是要靠表达式求值
 
 chconfig里还有envmanager，用于在不修改env.lua和系统环境的前提下管理软件包运行环境，规则按调用顺序生效：
 envmanager.env.override({name="软件名",author="作者名",version="可选版本"},环境变量表)  -- 叠加到该包的envconfig上，没写version时对该软件名的所有版本生效
@@ -76,6 +77,7 @@ envmanager.area.cover({name="软件名",author="作者名"},环境变量表)  --
 envmanager.global.override(环境变量表)  -- 所有包的系统层变成 系统环境+这里的环境变量
 envmanager.global.cover(环境变量表)  -- 所有包的系统层变成 这里的环境变量，忽略系统环境
 selector里的name和author必填，version可选；envmanager.env和envmanager.area相当于在env.lua末尾追加一次envconfig/areaconfig，所以规则自己决定最终是叠加还是隔离系统环境；global只改变系统层，envconfig仍会叠加，areaconfig仍然忽略系统层；多条规则命中同一个包时按调用顺序依次应用；环境变量的值转换和envconfig一致
+envmanager的selector也可以直接用packname("作者名@软件名[:版本号]")生成
 
 包的安装过程是这样，先提取软件包里的内容物到 cherry/cache/软件包sha256@时间戳 里，然后执行install.lua；install.lua里调用dl/unzip/push/copy时会使用包里的cache文件夹，调用dkrun时会执行对应配方，最后安装进store；packer和install互不依赖，只需要一份内容的包可以直接在software里放好文件，只调用install，如果要使用执行env.lua获取并配置好环境变量后再使用
 

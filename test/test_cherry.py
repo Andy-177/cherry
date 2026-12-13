@@ -34,6 +34,7 @@ from cherry.errors import (  # noqa: E402
 )
 from cherry.execute import exec_program, run as run_package, shell as shell_package  # noqa: E402
 from cherry.installer import install_package  # noqa: E402
+from cherry.lua import run_script, table_to_dict  # noqa: E402
 from cherry.manifest import parse_manifest  # noqa: E402
 from cherry.package import PackageArchive  # noqa: E402
 from cherry.store import (  # noqa: E402
@@ -1221,6 +1222,63 @@ chconfig(config)
         self.assertIsNone(rules[0].selector.version)
         self.assertEqual(rules[0].env, {"MANAGED": "yes"})
         self.assertEqual(len(paths.envmanager.global_ops), 1)
+
+
+class PacknameTests(BaseCase):
+    def _packname(self, text: str) -> dict[str, str]:
+        captured: dict[str, str] = {}
+
+        def capture(value: object) -> None:
+            captured.update(table_to_dict(value))
+
+        script = self.temp / "packname.lua"
+        script.write_text("capture(packname(TARGET))", encoding="utf-8")
+        run_script(script, globals_={"capture": capture, "TARGET": text})
+        return captured
+
+    def test_without_version(self) -> None:
+        self.assertEqual(
+            self._packname("example@tool"),
+            {"name": "tool", "author": "example"},
+        )
+
+    def test_with_version(self) -> None:
+        self.assertEqual(
+            self._packname("example@tool:v6.7"),
+            {"name": "tool", "author": "example", "version": "v6.7"},
+        )
+
+    def test_spaces_are_trimmed(self) -> None:
+        self.assertEqual(
+            self._packname("  example @ tool : v6.7  "),
+            {"name": "tool", "author": "example", "version": "v6.7"},
+        )
+
+    def test_requires_author_and_name(self) -> None:
+        for text in ("tool", "tool:1.0", "@example", "@example:1.0"):
+            with self.subTest(text=text):
+                with self.assertRaises(CherryError):
+                    self._packname(text)
+
+    def test_envmanager_accepts_packname(self) -> None:
+        config = self.temp / "chconfig.lua"
+        config.write_text(
+            """
+local config = { cherry_path = "home" }
+envmanager.env.override(packname("examplea@example"), {MANAGED="yes"})
+chconfig(config)
+""",
+            encoding="utf-8",
+        )
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            paths = load_paths(config, create=False)
+
+        rule = paths.envmanager.package_rules[0]
+        self.assertEqual(rule.selector.name, "example")
+        self.assertEqual(rule.selector.author, "examplea")
+        self.assertIsNone(rule.selector.version)
+        self.assertEqual(rule.env, {"MANAGED": "yes"})
 
 
 class CliFlagTests(unittest.TestCase):

@@ -279,6 +279,32 @@ example.zip
 安装成功后，store 里的 `manifest.json` 是原样复制的，不会额外写入 `packer`、
 `env` 之类的字段。
 
+### 公共 Lua 辅助
+
+所有包脚本（`install.lua` / `env.lua` / `uninstall.lua`）和 `chconfig.lua` 都能使用：
+
+| 函数 | 说明 |
+| --- | --- |
+| `pyeval(expr)` | 求值 Python 表达式 |
+| `packname(text)` | 把 `作者名@软件名[:版本号]` 解析成 `{name=..., author=..., version=...}` 表 |
+
+`packname` 至少要求写成 `作者名@软件名`；`packname("tool")`、`packname("@author")`
+这类缺少作者或软件名的形式会报错。没有版本号时，返回的表里不含 `version` 字段：
+
+```lua
+local a = packname("example@tool")
+-- {name = "tool", author = "example"}
+
+local b = packname("example@tool:v6.7")
+-- {name = "tool", author = "example", version = "v6.7"}
+```
+
+它可以直接配合 `envmanager` 使用：
+
+```lua
+envmanager.env.override(packname("examplea@example"), {FOO = "1"})
+```
+
 ### install.lua
 
 每个包**必须**有 `install.lua`，且文件名不能改。它是标准 Lua 脚本，由 cherry 注入
@@ -608,7 +634,7 @@ chconfig(config)
 
 相对路径会相对于配置文件所在目录解析。配置脚本与 `env.lua` / `install.lua` 互不
 通用：配置脚本额外拥有 `chconfig` 和 `envmanager`，包脚本则各自拥有自己的专属
-函数，唯一的公共能力是 `pyeval`。
+函数，公共能力是 `pyeval` 和 `packname`。
 
 ### 运行环境管理：envmanager
 
@@ -622,18 +648,18 @@ local config = {
 }
 
 -- 给 examplea@example 的所有版本叠加变量
-envmanager.env.override({name = "example", author = "examplea"}, {
+envmanager.env.override(packname("examplea@example"), {
     FOO = "1",
 })
 
 -- 只对 1.0.0 生效：忽略它自己的 envconfig，改用这里的环境
-envmanager.env.cover({name = "example", author = "examplea", version = "1.0.0"}, {
+envmanager.env.cover(packname("examplea@example:1.0.0"), {
     ONLY = "1",
 })
 
 -- area 版本对应 areaconfig 的隔离模式
-envmanager.area.override({name = "tool", author = "examplea"}, {TOOL = "1"})
-envmanager.area.cover({name = "tool", author = "examplea"}, {ONLY_TOOL = "1"})
+envmanager.area.override(packname("examplea@tool"), {TOOL = "1"})
+envmanager.area.cover(packname("examplea@tool"), {ONLY_TOOL = "1"})
 
 -- 所有包共享的基础环境层
 envmanager.global.override({GLOBAL = "1"})  -- 系统环境 + GLOBAL

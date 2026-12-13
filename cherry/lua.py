@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .errors import CherryError
+from .refs import parse_packname
 from .util import read_text
 
 
@@ -103,7 +104,17 @@ def run_script(
         expr = str(expression)
         return eval(expr, py_namespace, py_namespace)  # noqa: S307 - 包脚本本就允许 Python 表达式
 
+    def packname(value: Any) -> Any:
+        ref = parse_packname(value)
+        table = runtime.table()
+        table["name"] = ref.name
+        table["author"] = ref.author
+        if ref.version is not None:
+            table["version"] = ref.version
+        return table
+
     globals_table.pyeval = pyeval
+    globals_table.packname = packname
     for key, value in (globals_ or {}).items():
         setattr(globals_table, key, value)
 
