@@ -50,7 +50,7 @@ main("主程序相对于software文件夹的位置")
 
 当cherry使用这个软件的时候会执行这个lua，lua里面执行envconfig让python拿到里面的键值对，即key = value；envconfig会在系统环境变量基础上叠加这些键值对
 areaconfig的用法和envconfig完全一样，但areaconfig会忽略系统环境变量，完全使用内部设定的环境变量，避免变量污染；同一个env.lua里同时调用两者时，以最后一次调用的模式为准
-使用cherry run、exec或shell时加上--force-area或-area可以强制所有环境配置按areaconfig处理，加上--force-env或-env可以强制所有环境配置按envconfig处理，两者不能同时使用，--no-env或-nenv优先级最高
+使用cherry run、exec或shell时，cherry自己的参数必须写在软件包前面，例如cherry run -nenv tool；软件包后面的参数会原样传给软件包。加上--force-area或-area可以强制所有环境配置按areaconfig处理，加上--force-env或-env可以强制所有环境配置按envconfig处理，两者不能同时使用，--no-env或-nenv优先级最高
 main是设置这个软件包的主程序，比如主程序是software\\bin\\main.exe，那么main就可以写成main("bin/main.exe")，cherry在执行这个lua时会获取到主程序的
 
 env.lua和install.lua虽然都是包脚本，但是公共函数只有pyeval和packname：pyeval用于执行python表达式，packname用于把包名解析成表；其他函数是不通用的，比如env不能用packer()或dkrun()函数，因为那是安装器才能用的，同理install也无法找到software()这个函数，因为这是env专有的
@@ -103,6 +103,7 @@ store文件夹在 cherry/store里
 使用cherry run 软件包 子命令 相当于执行cherry exec 软件包 env里声明的主程序路径 子命令
 使用--no-env或-nenv参数可以忽略env.lua里的envconfig和areaconfig返回的结果，但不会影响chconfig里的envmanager
 使用--force-area或-area参数可以强制env.lua里的所有环境配置按areaconfig处理，使用--force-env或-env参数可以强制所有环境配置按envconfig处理，两者不能同时使用
+以上cherry参数都要写在软件包前面，例如cherry run -nenv tool；写在软件包后面的参数会当作软件包参数原样传给主程序或shell命令，不会再被cherry解析
 使用cherry uninstall 软件包 即可卸载软件包，卸载前会让按y或n，使用-y或-n可以非交互式的进行；确认后会先执行软件包里的uninstall.lua（如果有），再删除软件包
 使用cherry clean会删除cache里的所有缓存软件包，也就是cache下的所有文件夹；直接放在cache根目录下的文件不会被删除，删除失败时会继续清理其它文件夹并报告失败项
 使用cherry list可以列出所有已安装的软件包，使用cherry list search 软件包 可以搜索软件包，不论直接list还是search都会在软件包下显示desc的内容，使用-ninfo或--no-info可以不显示desc

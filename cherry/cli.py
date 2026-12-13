@@ -4,9 +4,9 @@
 
     cherry install example.zip
     cherry run example
-    cherry run example --help            # --help 传给软件包主程序
-    cherry run example --force-area      # 强制按 areaconfig 的隔离模式运行
-    cherry run example --force-env       # 强制按 envconfig 的叠加模式运行
+    cherry run example --help            # --help 作为软件包参数传给主程序
+    cherry run --force-area example      # 强制按 areaconfig 的隔离模式运行
+    cherry run --force-env example       # 强制按 envconfig 的叠加模式运行
     cherry shell example echo hello
     cherry sh example dir
     cherry exec example bin/tool.exe --version
@@ -134,8 +134,14 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+_ENV_COMMANDS = {"run", "shell", "sh", "exec"}
+
+
 def _extract_env_flags(argv: list[str]) -> tuple[list[str], bool, bool | None]:
-    """取出环境相关选项，避免与子命令参数顺序冲突。
+    """取出软件包之前的 cherry 环境选项。
+
+    cherry 自己的选项必须写在软件包前面；软件包后面的 ``--no-env`` /
+    ``--force-area`` / ``--force-env`` 会原样传给主程序或 shell 命令。
 
     返回 ``(剩余参数, no_env, force_isolated)``。``force_isolated`` 为 ``True``
     表示 ``--force-area``，``False`` 表示 ``--force-env``，``None`` 表示不强制。
@@ -144,15 +150,36 @@ def _extract_env_flags(argv: list[str]) -> tuple[list[str], bool, bool | None]:
     no_env = False
     force_area = False
     force_env = False
-    for arg in argv:
+    command: str | None = None
+    locked = False
+
+    def take(arg: str) -> bool:
+        nonlocal no_env, force_area, force_env
         if arg in {"--no-env", "-nenv"}:
             no_env = True
-        elif arg in {"--force-area", "-area"}:
+            return True
+        if arg in {"--force-area", "-area"}:
             force_area = True
-        elif arg in {"--force-env", "-env"}:
+            return True
+        if arg in {"--force-env", "-env"}:
             force_env = True
-        else:
-            filtered.append(arg)
+            return True
+        return False
+
+    for arg in argv:
+        if not locked and take(arg):
+            continue
+        filtered.append(arg)
+        if locked:
+            continue
+        if command is None:
+            if not arg.startswith("-"):
+                command = arg
+                if command not in _ENV_COMMANDS:
+                    locked = True
+        elif not arg.startswith("-"):
+            # 子命令后的第一个位置参数就是软件包，后面的参数都属于软件包。
+            locked = True
 
     if force_area and force_env:
         raise CherryError("--force-area 与 --force-env 不能同时使用")

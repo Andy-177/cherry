@@ -162,7 +162,8 @@ cherry list search @examplea           # 搜索作者
   `-n` / `--no` 自动取消。
 * `run` / `exec` / `shell` 支持 `--no-env` / `-nenv`：忽略 `env.lua` 里
   `envconfig` / `areaconfig` 返回的环境变量，但仍然解析 `main`；`chconfig.lua`
-  里 `envmanager` 的规则不受影响。参数可以写在命令任意位置。
+  里 `envmanager` 的规则不受影响。这些 cherry 选项必须写在软件包前面，软件包
+  后面的同名参数会原样传给主程序或 shell 命令。
 * 同样支持 `--force-area` / `-area`：无视 `env.lua` 用的是哪种配置函数，强制按
   `areaconfig` 的隔离模式执行；`--force-env` / `-env` 则强制按 `envconfig` 的
   叠加模式执行。两者不能同时使用。

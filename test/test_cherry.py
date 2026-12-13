@@ -1284,7 +1284,7 @@ chconfig(config)
 class CliFlagTests(unittest.TestCase):
     def test_extract_force_area(self) -> None:
         self.assertEqual(
-            _extract_env_flags(["run", "example", "--force-area"]),
+            _extract_env_flags(["run", "--force-area", "example"]),
             (["run", "example"], False, True),
         )
         self.assertEqual(
@@ -1294,7 +1294,7 @@ class CliFlagTests(unittest.TestCase):
 
     def test_extract_force_env(self) -> None:
         self.assertEqual(
-            _extract_env_flags(["run", "example", "--force-env"]),
+            _extract_env_flags(["run", "--force-env", "example"]),
             (["run", "example"], False, False),
         )
         self.assertEqual(
@@ -1304,13 +1304,33 @@ class CliFlagTests(unittest.TestCase):
 
     def test_extract_no_env_without_force(self) -> None:
         self.assertEqual(
-            _extract_env_flags(["run", "example", "--no-env"]),
+            _extract_env_flags(["run", "--no-env", "example"]),
             (["run", "example"], True, None),
+        )
+
+    def test_flags_after_package_are_forwarded(self) -> None:
+        self.assertEqual(
+            _extract_env_flags(["run", "example", "--no-env"]),
+            (["run", "example", "--no-env"], False, None),
+        )
+        self.assertEqual(
+            _extract_env_flags(["run", "example", "--force-area", "-area"]),
+            (["run", "example", "--force-area", "-area"], False, None),
+        )
+        self.assertEqual(
+            _extract_env_flags(["exec", "example", "tool.exe", "--force-env"]),
+            (["exec", "example", "tool.exe", "--force-env"], False, None),
         )
 
     def test_conflicting_force_flags_rejected(self) -> None:
         with self.assertRaises(CherryError):
-            _extract_env_flags(["run", "example", "-area", "-env"])
+            _extract_env_flags(["run", "-area", "-env", "example"])
+
+    def test_conflicting_flags_after_package_are_forwarded(self) -> None:
+        self.assertEqual(
+            _extract_env_flags(["run", "example", "-area", "-env"]),
+            (["run", "example", "-area", "-env"], False, None),
+        )
 
     def test_main_passes_force_area_to_run(self) -> None:
         package = object()
@@ -1322,7 +1342,7 @@ class CliFlagTests(unittest.TestCase):
             mock.patch("cherry.cli.resolve_one", return_value=package),
             mock.patch("cherry.cli.run_package", return_value=0) as run,
         ):
-            code = cli_main(["run", "example", "--force-area"])
+            code = cli_main(["run", "--force-area", "example"])
 
         self.assertEqual(code, 0)
         run.assert_called_once_with(
@@ -1333,10 +1353,31 @@ class CliFlagTests(unittest.TestCase):
             envmanager=manager,
         )
 
+    def test_main_passes_package_flags_to_run(self) -> None:
+        package = object()
+        manager = object()
+        paths = mock.Mock()
+        paths.envmanager = manager
+        with (
+            mock.patch("cherry.cli.load_paths", return_value=paths),
+            mock.patch("cherry.cli.resolve_one", return_value=package),
+            mock.patch("cherry.cli.run_package", return_value=0) as run,
+        ):
+            code = cli_main(["run", "example", "--no-env"])
+
+        self.assertEqual(code, 0)
+        run.assert_called_once_with(
+            package,
+            ["--no-env"],
+            no_env=False,
+            force_isolated=None,
+            envmanager=manager,
+        )
+
     def test_main_rejects_conflicting_force_flags(self) -> None:
         output = io.StringIO()
         with redirect_stderr(output):
-            code = cli_main(["run", "example", "-area", "-env"])
+            code = cli_main(["run", "-area", "-env", "example"])
 
         self.assertEqual(code, 1)
         self.assertIn("--force-area 与 --force-env 不能同时使用", output.getvalue())
