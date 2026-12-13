@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -20,9 +20,11 @@ if str(ROOT) not in sys.path:
 
 from cherry import dkb, install_tools  # noqa: E402
 from cherry.cache import clean_cache  # noqa: E402
+from cherry.cli import _extract_env_flags, main as cli_main  # noqa: E402
 from cherry.config import CherryPaths  # noqa: E402
 from cherry.devbox import devbox  # noqa: E402
 from cherry.errors import (  # noqa: E402
+    CherryError,
     InstallError,
     ManifestError,
     PackageError,
@@ -890,6 +892,35 @@ main("main.bat")
             },
         )
 
+    def test_force_area_treats_envconfig_as_area(self) -> None:
+        package = resolve_one(self.paths, parse_ref("example"))
+        with (
+            mock.patch.dict(os.environ, {"CHERRY_SYSTEM_ONLY": "1"}),
+            mock.patch("cherry.execute.subprocess.run", return_value=self._completed()) as run,
+        ):
+            run_package(package, [], force_isolated=True)
+
+        self.assertEqual(
+            run.call_args.kwargs["env"],
+            {
+                "CHERRY_TEST": "yes",
+                "CHERRY_MAIN": str(self.target / "software"),
+            },
+        )
+
+    def test_force_env_treats_areaconfig_as_env(self) -> None:
+        self._install_area_package()
+        package = resolve_one(self.paths, parse_ref("area"))
+        with (
+            mock.patch.dict(os.environ, {"CHERRY_SYSTEM_ONLY": "1"}),
+            mock.patch("cherry.execute.subprocess.run", return_value=self._completed()) as run,
+        ):
+            run_package(package, [], force_isolated=False)
+
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["CHERRY_SYSTEM_ONLY"], "1")
+        self.assertEqual(env["CHERRY_TEST"], "isolated")
+
     def test_no_env_ignores_areaconfig(self) -> None:
         self._install_area_package()
         package = resolve_one(self.paths, parse_ref("area"))
@@ -913,6 +944,58 @@ main("main.bat")
             shell_package(package, ["echo", "hi"])
         self.assertEqual(run.call_args.kwargs["cwd"], str(self.target / "software"))
         self.assertIs(run.call_args.kwargs["shell"], True)
+
+
+class CliFlagTests(unittest.TestCase):
+    def test_extract_force_area(self) -> None:
+        self.assertEqual(
+            _extract_env_flags(["run", "example", "--force-area"]),
+            (["run", "example"], False, True),
+        )
+        self.assertEqual(
+            _extract_env_flags(["-area", "run", "example"]),
+            (["run", "example"], False, True),
+        )
+
+    def test_extract_force_env(self) -> None:
+        self.assertEqual(
+            _extract_env_flags(["run", "example", "--force-env"]),
+            (["run", "example"], False, False),
+        )
+        self.assertEqual(
+            _extract_env_flags(["-env", "run", "example"]),
+            (["run", "example"], False, False),
+        )
+
+    def test_extract_no_env_without_force(self) -> None:
+        self.assertEqual(
+            _extract_env_flags(["run", "example", "--no-env"]),
+            (["run", "example"], True, None),
+        )
+
+    def test_conflicting_force_flags_rejected(self) -> None:
+        with self.assertRaises(CherryError):
+            _extract_env_flags(["run", "example", "-area", "-env"])
+
+    def test_main_passes_force_area_to_run(self) -> None:
+        package = object()
+        with (
+            mock.patch("cherry.cli.load_paths", return_value=object()),
+            mock.patch("cherry.cli.resolve_one", return_value=package),
+            mock.patch("cherry.cli.run_package", return_value=0) as run,
+        ):
+            code = cli_main(["run", "example", "--force-area"])
+
+        self.assertEqual(code, 0)
+        run.assert_called_once_with(package, [], no_env=False, force_isolated=True)
+
+    def test_main_rejects_conflicting_force_flags(self) -> None:
+        output = io.StringIO()
+        with redirect_stderr(output):
+            code = cli_main(["run", "example", "-area", "-env"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("--force-area 与 --force-env 不能同时使用", output.getvalue())
 
 
 if __name__ == "__main__":

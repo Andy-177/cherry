@@ -21,13 +21,19 @@ class EnvInfo:
     isolated: bool = False
 
 
-def load_env(package_path: Path, *, no_env: bool = False) -> EnvInfo:
+def load_env(
+    package_path: Path,
+    *,
+    no_env: bool = False,
+    force_isolated: bool | None = None,
+) -> EnvInfo:
     """执行软件包根目录下的 ``env.lua``。
 
     ``envconfig`` / ``areaconfig`` 收到的键值对会转换成字符串环境变量；
     ``envconfig`` 在系统环境上叠加，``areaconfig`` 会完全替换系统环境；
     ``main`` 记录主程序相对 ``software`` 的路径。``no_env`` 只丢弃环境变量，
-    ``main`` 仍会保留。
+    ``main`` 仍会保留。``force_isolated`` 可强制把所有环境配置按 ``areaconfig``
+    或 ``envconfig`` 的方式处理，用于命令行覆盖。
     """
     package_path = Path(package_path)
     script = package_path / "env.lua"
@@ -78,9 +84,10 @@ def load_env(package_path: Path, *, no_env: bool = False) -> EnvInfo:
         raise EnvError(str(exc)) from exc
 
     is_configured = bool(configured)
+    is_isolated = isolated[0] if force_isolated is None else force_isolated
     return EnvInfo(
         env={} if no_env else dict(env),
         main=main_holder.get("main"),
         configured=is_configured and not no_env,
-        isolated=isolated[0] and not no_env,
+        isolated=is_isolated and not no_env,
     )

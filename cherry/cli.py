@@ -5,6 +5,8 @@
     cherry install example.zip
     cherry run example
     cherry run example --help            # --help 传给软件包主程序
+    cherry run example --force-area      # 强制按 areaconfig 的隔离模式运行
+    cherry run example --force-env       # 强制按 envconfig 的叠加模式运行
     cherry shell example echo hello
     cherry sh example dir
     cherry exec example bin/tool.exe --version
@@ -132,16 +134,35 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _extract_no_env(argv: list[str]) -> tuple[list[str], bool]:
-    """从整条命令行里取出 --no-env / -nenv，避免与子命令参数顺序冲突。"""
+def _extract_env_flags(argv: list[str]) -> tuple[list[str], bool, bool | None]:
+    """取出环境相关选项，避免与子命令参数顺序冲突。
+
+    返回 ``(剩余参数, no_env, force_isolated)``。``force_isolated`` 为 ``True``
+    表示 ``--force-area``，``False`` 表示 ``--force-env``，``None`` 表示不强制。
+    """
     filtered: list[str] = []
     no_env = False
+    force_area = False
+    force_env = False
     for arg in argv:
         if arg in {"--no-env", "-nenv"}:
             no_env = True
+        elif arg in {"--force-area", "-area"}:
+            force_area = True
+        elif arg in {"--force-env", "-env"}:
+            force_env = True
         else:
             filtered.append(arg)
-    return filtered, no_env
+
+    if force_area and force_env:
+        raise CherryError("--force-area 与 --force-env 不能同时使用")
+
+    force_isolated: bool | None = None
+    if force_area:
+        force_isolated = True
+    elif force_env:
+        force_isolated = False
+    return filtered, no_env, force_isolated
 
 
 def _print_default_info(manifest: Manifest, readme: str | None) -> None:
@@ -263,25 +284,35 @@ def _cmd_cat(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_run(args: argparse.Namespace, *, no_env: bool) -> int:
+def _cmd_run(
+    args: argparse.Namespace, *, no_env: bool, force_isolated: bool | None
+) -> int:
     paths = load_paths()
     ref = parse_ref(args.package)
     package = resolve_one(paths, ref)
-    return run_package(package, args.args, no_env=no_env)
+    return run_package(package, args.args, no_env=no_env, force_isolated=force_isolated)
 
 
-def _cmd_exec(args: argparse.Namespace, *, no_env: bool) -> int:
+def _cmd_exec(
+    args: argparse.Namespace, *, no_env: bool, force_isolated: bool | None
+) -> int:
     paths = load_paths()
     ref = parse_ref(args.package)
     package = resolve_one(paths, ref)
-    return exec_program(package, args.program, args.args, no_env=no_env)
+    return exec_program(
+        package, args.program, args.args, no_env=no_env, force_isolated=force_isolated
+    )
 
 
-def _cmd_shell(args: argparse.Namespace, *, no_env: bool) -> int:
+def _cmd_shell(
+    args: argparse.Namespace, *, no_env: bool, force_isolated: bool | None
+) -> int:
     paths = load_paths()
     ref = parse_ref(args.package)
     package = resolve_one(paths, ref)
-    return shell_package(package, args.shell_command, no_env=no_env)
+    return shell_package(
+        package, args.shell_command, no_env=no_env, force_isolated=force_isolated
+    )
 
 
 def _handle_error(action) -> int:
@@ -305,7 +336,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if raw_argv and raw_argv[0] == "devbox":
         return _handle_error(lambda: devbox(raw_argv[1:], load_paths()))
 
-    argv, no_env = _extract_no_env(raw_argv)
+    try:
+        argv, no_env, force_isolated = _extract_env_flags(raw_argv)
+    except CherryError as exc:
+        print(f"错误: {exc}", file=sys.stderr)
+        return 1
 
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -328,11 +363,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "cat":
             return _cmd_cat(args)
         if args.command == "run":
-            return _cmd_run(args, no_env=no_env)
+            return _cmd_run(args, no_env=no_env, force_isolated=force_isolated)
         if args.command in {"shell", "sh"}:
-            return _cmd_shell(args, no_env=no_env)
+            return _cmd_shell(args, no_env=no_env, force_isolated=force_isolated)
         if args.command == "exec":
-            return _cmd_exec(args, no_env=no_env)
+            return _cmd_exec(args, no_env=no_env, force_isolated=force_isolated)
         parser.print_help()
         return 0
 

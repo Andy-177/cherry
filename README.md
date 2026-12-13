@@ -163,6 +163,9 @@ cherry list search @examplea           # 搜索作者
 * `run` / `exec` / `shell` 支持 `--no-env` / `-nenv`：忽略 `env.lua` 里
   `envconfig` / `areaconfig` 返回的环境变量，但仍然解析 `main`。参数可以写在命令
   任意位置。
+* 同样支持 `--force-area` / `-area`：无视 `env.lua` 用的是哪种配置函数，强制按
+  `areaconfig` 的隔离模式执行；`--force-env` / `-env` 则强制按 `envconfig` 的
+  叠加模式执行。两者不能同时使用。
 
 ## 快速开始
 
@@ -401,6 +404,9 @@ main("bin/main.exe")
 * 调用过 `areaconfig` 后，子进程环境会被这张表 **完全替换**，不再继承任何系统
   环境变量，适合需要完全隔离、避免变量污染的软件包；
 * 同一个 `env.lua` 里同时调用两者时，以最后一次调用的模式为准；
+* 命令行 `--force-area` / `-area` 会强制所有环境配置按 `areaconfig` 处理；
+  `--force-env` / `-env` 会强制所有环境配置按 `envconfig` 处理；两者不能同时
+  使用，`--no-env` 的优先级最高；
 * 两者都没调用时子进程继承系统环境；
 * `main` 指定的是相对 `software/` 的路径，`run` 会据此执行主程序；
 * `--no-env` / `-nenv` 只丢弃 `envconfig` / `areaconfig` 的结果，仍然会解析 `main`。

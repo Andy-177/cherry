@@ -12,8 +12,16 @@ from .errors import StoreError
 from .store import InstalledPackage
 
 
-def _package_env(package: InstalledPackage, no_env: bool) -> tuple[EnvInfo, dict[str, str] | None]:
-    info = load_env(package.path, no_env=no_env)
+def _package_env(
+    package: InstalledPackage,
+    no_env: bool,
+    force_isolated: bool | None = None,
+) -> tuple[EnvInfo, dict[str, str] | None]:
+    info = load_env(
+        package.path,
+        no_env=no_env,
+        force_isolated=force_isolated,
+    )
     if not info.configured or no_env:
         return info, None
     if info.isolated:
@@ -63,9 +71,15 @@ def _run_program(
     return _exit_code(completed.returncode)
 
 
-def run(package: InstalledPackage, args: Sequence[str], *, no_env: bool = False) -> int:
+def run(
+    package: InstalledPackage,
+    args: Sequence[str],
+    *,
+    no_env: bool = False,
+    force_isolated: bool | None = None,
+) -> int:
     """执行 ``env.lua`` 里用 main 声明的主程序。"""
-    info, env = _package_env(package, no_env)
+    info, env = _package_env(package, no_env, force_isolated)
     if not info.main:
         raise StoreError(f"软件包 {package.full_name} 没有在 env.lua 里设置主程序")
     program = _program_path(package, info.main)
@@ -78,18 +92,25 @@ def exec_program(
     args: Sequence[str],
     *,
     no_env: bool = False,
+    force_isolated: bool | None = None,
 ) -> int:
     """执行 ``software`` 下的指定程序。"""
     path = _program_path(package, program)
-    _, env = _package_env(package, no_env)
+    _, env = _package_env(package, no_env, force_isolated)
     return _run_program(package, path, args, env=env)
 
 
-def shell(package: InstalledPackage, command: Sequence[str], *, no_env: bool = False) -> int:
+def shell(
+    package: InstalledPackage,
+    command: Sequence[str],
+    *,
+    no_env: bool = False,
+    force_isolated: bool | None = None,
+) -> int:
     """在软件包的 ``software`` 目录里执行一条 shell 命令。"""
     if not command:
         raise StoreError("shell 命令不能为空")
-    _, env = _package_env(package, no_env)
+    _, env = _package_env(package, no_env, force_isolated)
     software = _software_dir(package)
     text = " ".join(str(part) for part in command)
     try:
