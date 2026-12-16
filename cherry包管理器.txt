@@ -1,77 +1,79 @@
-cherry 是一个软件包管理器。
+# cherry 包管理器（说明）
 
-cherry 使用 manifest.json 描述软件包，使用 install.lua 控制安装过程，使用 env.lua 管理运行环境。已安装的软件包存放在 cherry_path 指定的根目录下（默认 ~/cherry）。
+本文档描述当前仓库中 cherry 的行为（已移除内置 devkit / devbox / dkrun）。
 
-manifest.json 示例：
-{
-    "name": "example",
-    "author": "examplea",
-    "version": "1.0",
-    "vcode": 2,
-    "desc": "hello",
-    "readme": "readme.txt",
-    "license": "License.txt"
-}
+## 概述
+- cherry 是一个软件包管理器：用 `manifest.json` 描述包，用 `install.lua` 控制安装过程，用 `env.lua` 管理运行环境。
+- 已安装的软件包存放在 `cherry_path`（根目录，默认 `~/cherry`）下的 `store/` 中；安装时解包产物放在 `cache/` 中。
+- 主要依赖：`lupa`（执行 Lua）、`littledl`（`install.lua` 的 `dl()`）。
 
-说明：
-- name/author/version 必须为非空字符串，且不能包含路径分隔符、:、@、NUL，或为 .、..。
-- desc 可选，默认空字符串。
-- readme/license 可选，只能是与 manifest.json 同目录的文件名。
-- vcode 必须为整数且越大越新，用于比较版本新旧；同一 author@name 下 version 与 vcode 不可重复冲突。
+## 软件包（.zip / .chy）
+- `.chy` 本质是在 zip 文件头前增加魔数字节 `63 68 79`。
+- 包根目录至少包含 `manifest.json`、`install.lua`，以及用于生成/提供 `software/` 的内容（常见为 `softwares/<候选名>/...`）。
 
-install.lua（安装阶段）可用函数：
-- dl(url)：下载文件到包内 cache/，返回本地路径
-- unzip(file)：解压 cache/ 下的 zip，返回解压目录
-- push(folder)：把 cache/ 下的文件夹复制到 softwares/
-- copy(source, dest)：把 cache/ 下的文件或文件夹复制到 softwares/<dest>/...
-- runshell(command)：在 cache/ 里执行一条 shell 命令（表或字符串）
-- packer(candidate)：清空 software/，用 softwares/<candidate>/ 填充
-- install()：把当前包安装进 store（必须调用一次）
-- pyeval(expr)：求值 Python 表达式
-- packname(text)：把 作者名@软件名[:版本号] 解析为表，例如 packname("example@tool") 返回 {name="tool",author="example"}，带版本时返回 {name="tool",author="example",version="v6.7"}；必须至少写成 作者名@软件名
+### manifest.json
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `name` | 是 | 软件名 |
+| `author` | 是 | 作者名 |
+| `version` | 是 | 版本号（展示用） |
+| `vcode` | 是 | 数字版本号，越大越新 |
+| `desc` | 否 | 描述，默认空字符串 |
+| `readme` | 否 | 与 `manifest.json` 同目录的文件名 |
+| `license` | 否 | 与 `manifest.json` 同目录的文件名 |
 
-示例（按系统选择候选目录）：
+约束：`name`/`author`/`version` 不能为空且不能包含路径分隔符、`:`、`@`、NUL 或为 `.`/`..`；`readme`/`license` 只能是同目录文件名；同一 `author@name` 下 `version`、`vcode` 不应冲突。安装后 store 中的 `manifest.json` 为原样复制。
+
+## install.lua（安装阶段）
+可用函数：`dl(url)`、`unzip(file)`、`push(folder)`、`copy(source,dest)`、`runshell(command)`、`packer(candidate)`、`install()`、`pyeval(expr)`、`packname(text)`。最终必须调用 `install()`。
+
+示例：
+
+```lua
 local system = pyeval("get_system_info()")
 if system ~= "win_amd64" then
-    print("Only supports " .. system)
+  print("Only supports " .. system)
 else
-    packer("win_amd64")
-    install()
+  packer("win_amd64")
+  install()
 end
+```
 
-也可以不使用 packer()，直接在包根目录准备好 software/ 后调用 install()。
+也可以不使用 `packer()`，直接准备好 `software/` 后调用 `install()`。
 
-env.lua（运行环境，可选）示例：
-local env = {
-    CHERRY_TEST = "yes",
-}
-envconfig(env)
-main("main.bat")
+## env.lua（可选）
+- `envconfig(table)`：在系统环境变量基础上叠加
+- `areaconfig(table)`：忽略系统环境，使用脚本中的变量（最后一次调用生效）
+- `main(path)`：主程序相对于 `software/` 的路径
+- `software()`：返回 `software/` 绝对路径
 
-- envconfig(table)：在系统环境变量基础上叠加
-- areaconfig(table)：忽略系统环境变量，使用脚本中的变量；同一脚本中最后一次调用生效
-- main(path)：主程序相对于 software/ 的路径
-- software()：返回 software/ 的绝对路径
+## chconfig.lua
+- 首次运行在用户 HOME 创建 `~/chconfig.lua`，使用 `chconfig({...})` 提交配置，`pyeval(...)` 求值 Python 表达式，`cherry_path` 默认 `~/cherry`。
+- 可配置 `envmanager`（按实现支持 `env`/`area`/`global` 规则）。
 
-运行命令参数（run/exec/shell）：
-- cherry 选项必须写在软件包名之前，例如 cherry run -nenv tool；软件包名之后的参数会原样传给主程序或 shell。
-- --no-env / -nenv：忽略 env.lua 的环境配置结果，但仍解析 main；chconfig.lua 中的 envmanager 仍生效
-- --force-area / -area：强制按 areaconfig 语义
-- --force-env / -env：强制按 envconfig 语义，不可同时使用
+## 命令行
+- `cherry run <包> [参数...]`
+- `cherry exec <包> <程序相对software路径> [参数...]`
+- `cherry shell <包> 命令...`（别名 `sh`）
 
-uninstall.lua（可选）：放在包根目录，卸载前执行。uninstall.lua 中可用 pyeval 与 runshell(cwd, command)；cwd 不存在或命令失败会导致卸载失败并保留包。
+包名支持 `name`、`name:version`、`author@name`、`author@name:version`。cherry 选项必须写在包名前；包名后的参数原样传递。  
+- `--no-env` / `-nenv`：忽略 `env.lua` 的环境配置结果，但仍解析 `main`，且 `chconfig.lua` 中的 `envmanager` 仍生效  
+- `--force-area` / `-area`：强制按 `areaconfig` 语义  
+- `--force-env` / `-env`：强制按 `envconfig` 语义（不可与 `-area` 同时使用）
 
-chconfig.lua：首次运行会在用户 HOME 创建 ~/chconfig.lua，使用 chconfig({...}) 提交配置，pyeval 求值 Python 表达式。cherry_path 为根目录，默认 ~/cherry。
+其他命令：
+- `cherry install <文件.zip|.chy>`（可用 `-y`/`-n`）
+- `cherry uninstall <包>`（可用 `-y`/`-n`；卸载前执行可选 `uninstall.lua`）
+- `cherry list` / `cherry list search <关键词>`
+- `cherry info <包> [--readme|--license]`
+- `cherry cat <包文件> [--readme|--license]`
+- `cherry clean`
 
-常用命令：
-- cherry install 软件包.zip|.chy
-- cherry run 包名 [参数...]（包名支持 作者名@软件名[:版本号]）
-- cherry shell/sh 包名 命令...
-- cherry exec 包名 程序相对software路径 [参数...]
-- cherry list / cherry list search 关键词
-- cherry info 包名 [--readme|--license]
-- cherry cat 包文件 [--readme|--license]
-- cherry uninstall 包名（可用 -y/-n）
-- cherry clean：清理 cache 中的缓存目录
+## uninstall.lua（可选）
+可用 `pyeval(expr)`、`runshell(cwd, command)`；`cwd` 不存在或命令失败会导致卸载失败并保留包。
 
-软件包安装过程：解压到 cherry/cache/<sha256>@<时间戳>/，执行 install.lua（可使用 dl/unzip/push/copy/runshell/packer，最后 install()），再将结果安装到 store。
+## 安装流程
+1. 校验 `manifest.json`
+2. 解压到 `cache/<sha256>@<时间戳>/`
+3. 执行 `install.lua`（最终调用 `install()`）
+4. 安装到 `store/<author>/<name>/<version>/`
