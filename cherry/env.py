@@ -1,7 +1,8 @@
 """``env.lua`` 的执行：获取环境变量、主程序，并提供启动辅助函数。
 
 脚本可调用 ``runshell(command[, cwd])`` 在包的 ``software/`` 目录里执行 shell
-命令；不传 ``cwd`` 时工作目录就是该软件的 ``software/``。"""
+命令；不传 ``cwd`` 时工作目录就是该软件的 ``software/``，传 ``cwd`` 时只能是
+``software/`` 下的相对路径。"""
 
 from __future__ import annotations
 
@@ -10,22 +11,23 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .errors import CherryError, EnvError, InstallError
+from .errors import CherryError, EnvError, InstallError, PackageError
 from .expr import system, system_expr_namespace
 from .install_tools import run_shell
 from .lua import env_value_to_str, lua_sequence, run_script, table_to_dict
+from .util import safe_join
 
 
 def _resolve_cwd(value: Any, software_path: Path) -> Path:
-    """把 ``runshell`` 的 cwd 解析成路径；相对路径按 ``software/`` 解释。"""
+    """把 ``runshell`` 的 cwd 解析成 ``software/`` 内的相对路径。"""
     try:
-        path = Path(os.fspath(value))
+        text = os.fspath(value)
     except TypeError:
-        path = Path(str(value))
-    path = path.expanduser()
-    if not path.is_absolute():
-        path = software_path / path
-    return path.resolve()
+        text = str(value)
+    try:
+        return safe_join(software_path, text)
+    except PackageError as exc:
+        raise EnvError(f"runshell() 的 cwd 只能是 software/ 下的相对路径: {text!r}") from exc
 
 
 @dataclass
@@ -86,7 +88,7 @@ def load_env(
         return software_dir
 
     def runshell(command: Any, cwd: Any = None) -> int:
-        """在 ``software/`` 里执行一条 shell 命令，可选 ``cwd`` 相对 software 解析。"""
+        """在 ``software/`` 里执行 shell 命令；``cwd`` 只能是 software 下的相对路径。"""
         target = software_path if cwd is None else _resolve_cwd(cwd, software_path)
         try:
             return run_shell(lua_sequence(command), target)

@@ -799,6 +799,31 @@ class EnvTests(BaseCase):
 
         run.assert_called_once_with("echo hi", cwd=str(package / "software" / "sub"), shell=True)
 
+    def test_runshell_rejects_absolute_cwd(self) -> None:
+        absolute = (self.temp / "outside").as_posix()
+        package = self._package_dir(f'runshell({{"echo", "hi"}}, "{absolute}")\n')
+
+        with (
+            mock.patch("cherry.install_tools.subprocess.run") as run,
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaises(EnvError):
+                load_env(package)
+
+        run.assert_not_called()
+
+    def test_runshell_rejects_cwd_outside_software(self) -> None:
+        package = self._package_dir('runshell({"echo", "hi"}, "../outside")\n')
+
+        with (
+            mock.patch("cherry.install_tools.subprocess.run") as run,
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaises(EnvError):
+                load_env(package)
+
+        run.assert_not_called()
+
     def test_runshell_failure_raises_env_error(self) -> None:
         package = self._package_dir('runshell({"false"})\n')
         completed = mock.Mock(returncode=1)

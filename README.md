@@ -181,7 +181,7 @@ main("main.bat")
 - `areaconfig(table)`：忽略系统环境变量，使用脚本中的变量；同一脚本中**最后一次调用**生效
 - `main(path)`：主程序相对于 `software/` 的路径
 - `software()`：返回 `software/` 的绝对路径
-- `runshell(command[, cwd])`：执行一条 shell 命令（可传表或字符串）；默认在包的 `software/` 目录里运行，`cwd` 为相对路径时按 `software/` 解析。命令或 `cwd` 出错会让运行失败。
+- `runshell(command[, cwd])`：执行一条 shell 命令（可传表或字符串）；默认在包的 `software/` 目录里运行。`cwd` 只能是基于 `software/` 的相对路径，绝对路径或越过 `software/` 的路径会被拒绝。命令或 `cwd` 出错会让运行失败。
 
 `env.lua` 里的 `runshell` 适合做启动前准备，例如先生成配置再运行主程序：
 
