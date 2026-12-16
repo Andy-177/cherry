@@ -22,9 +22,11 @@ from cherry import install_tools  # noqa: E402
 from cherry.cache import clean_cache  # noqa: E402
 from cherry.cli import _extract_env_flags, main as cli_main  # noqa: E402
 from cherry.config import CherryPaths, load_paths  # noqa: E402
+from cherry.env import load_env  # noqa: E402
 from cherry.envmanager import EnvManager  # noqa: E402
 from cherry.errors import (  # noqa: E402
     CherryError,
+    EnvError,
     InstallError,
     ManifestError,
     PackageError,
@@ -760,6 +762,53 @@ class CacheTests(BaseCase):
         self.assertIn(str(first), failures[0])
         self.assertTrue(first.is_dir())
         self.assertFalse(second.exists())
+
+
+class EnvTests(BaseCase):
+    def _package_dir(self, env_lua: str) -> Path:
+        package = self.temp / "env-package"
+        (package / "software").mkdir(parents=True)
+        (package / "env.lua").write_text(env_lua, encoding="utf-8")
+        return package
+
+    def test_runshell_defaults_to_software_dir(self) -> None:
+        package = self._package_dir('runshell({"echo", "hello"})\nmain("main.bat")\n')
+        completed = mock.Mock(returncode=0)
+        output = io.StringIO()
+
+        with (
+            mock.patch("cherry.install_tools.subprocess.run", return_value=completed) as run,
+            redirect_stdout(output),
+        ):
+            info = load_env(package)
+
+        self.assertEqual(info.main, "main.bat")
+        run.assert_called_once_with("echo hello", cwd=str(package / "software"), shell=True)
+        self.assertIn(f"工作目录: {package / 'software'}", output.getvalue())
+        self.assertIn("执行命令: echo hello", output.getvalue())
+
+    def test_runshell_accepts_relative_cwd(self) -> None:
+        package = self._package_dir('runshell({"echo", "hi"}, "sub")\n')
+        completed = mock.Mock(returncode=0)
+
+        with (
+            mock.patch("cherry.install_tools.subprocess.run", return_value=completed) as run,
+            redirect_stdout(io.StringIO()),
+        ):
+            load_env(package)
+
+        run.assert_called_once_with("echo hi", cwd=str(package / "software" / "sub"), shell=True)
+
+    def test_runshell_failure_raises_env_error(self) -> None:
+        package = self._package_dir('runshell({"false"})\n')
+        completed = mock.Mock(returncode=1)
+
+        with (
+            mock.patch("cherry.install_tools.subprocess.run", return_value=completed),
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaises(EnvError):
+                load_env(package)
 
 
 class ExecuteTests(BaseCase):

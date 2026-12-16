@@ -46,6 +46,7 @@ end
 - `areaconfig(table)`：忽略系统环境，使用脚本中的变量（最后一次调用生效）
 - `main(path)`：主程序相对于 `software/` 的路径
 - `software()`：返回 `software/` 绝对路径
+- `runshell(command[, cwd])`：执行一条 shell 命令（表或字符串）；默认在 `software/` 里运行，相对 `cwd` 按 `software/` 解析，命令或 `cwd` 出错会中断运行。适合启动前准备，例如 `runshell({"tools\\setup.bat", "init"})`。
 
 ## chconfig.lua
 - 首次运行在用户 HOME 创建 `~/chconfig.lua`，使用 `chconfig({...})` 提交配置，`pyeval(...)` 求值 Python 表达式，`cherry_path` 默认 `~/cherry`。
