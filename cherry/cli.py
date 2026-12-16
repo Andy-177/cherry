@@ -16,8 +16,6 @@
     cherry cat example.zip --license
     cherry uninstall example
     cherry clean
-    cherry devkit build recipe.json      # 直接使用内置 devkit
-    cherry devbox build example.zip      # 解包后执行包里的 devkit 配方
 """
 
 from __future__ import annotations
@@ -41,11 +39,9 @@ def _bootstrap_as_package() -> None:
 
 _bootstrap_as_package()
 
-from . import dkb  # noqa: E402
 from ._version import __version__  # noqa: E402
 from .cache import clean_cache  # noqa: E402
 from .config import load_paths  # noqa: E402
-from .devbox import devbox  # noqa: E402
 from .errors import CherryError, StoreError  # noqa: E402
 from .execute import exec_program, run as run_package, shell as shell_package  # noqa: E402
 from .installer import ask_yes_no, install_package  # noqa: E402
@@ -60,33 +56,13 @@ from .store import (  # noqa: E402
 )
 from .util import read_text, root_file  # noqa: E402
 
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cherry",
-        description="devkit 的超集：cherry 软件包管理器",
+        description="cherry 软件包管理器",
     )
     parser.add_argument("--version", action="version", version=f"cherry {__version__}")
     subparsers = parser.add_subparsers(dest="command")
-
-    devkit = subparsers.add_parser(
-        "devkit",
-        add_help=False,
-        help="直接执行内置 devkit 命令",
-        description="直接执行内置 devkit 命令（其它参数原样传给 devkit）",
-    )
-    devkit.add_argument("devkit_args", nargs=argparse.REMAINDER)
-
-    devbox = subparsers.add_parser(
-        "devbox",
-        add_help=False,
-        help="解包软件包并执行根目录配方（默认 recipe.json）",
-        description=(
-            "解包软件包并执行根目录配方（默认 recipe.json），"
-            "例如 cherry devbox build example.zip --recipe custom.json"
-        ),
-    )
-    devbox.add_argument("devbox_args", nargs=argparse.REMAINDER)
 
     install = subparsers.add_parser("install", help="安装软件包（.zip / .chy）")
     install.add_argument("package", help="软件包文件")
@@ -370,13 +346,6 @@ def _handle_error(action) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-
-    # devkit / devbox 的参数必须原样透传（包括 --help、--no-env 等），不能被
-    # argparse 当作 cherry 自己的选项，所以在解析前直接分发。
-    if raw_argv and raw_argv[0] == "devkit":
-        return _handle_error(lambda: dkb.devkit(raw_argv[1:]))
-    if raw_argv and raw_argv[0] == "devbox":
-        return _handle_error(lambda: devbox(raw_argv[1:], load_paths()))
 
     try:
         argv, no_env, force_isolated = _extract_env_flags(raw_argv)

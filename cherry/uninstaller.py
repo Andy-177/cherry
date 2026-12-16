@@ -22,8 +22,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-from . import dkb
 from .errors import CherryError, InstallError, UninstallError
+from .expr import system_expr_namespace
 from .install_tools import run_shell
 from .lua import lua_sequence, run_script
 
@@ -36,7 +36,7 @@ def run_uninstall_script(package_root: Path | str) -> bool:
         return False
 
     print("执行uninstall.lua", flush=True)
-    namespace = dkb.expression_namespace(None, dkb.system(), None)
+    namespace = system_expr_namespace()
 
     def runshell(cwd: Any = None, command: Any = None) -> int:
         if command is None:

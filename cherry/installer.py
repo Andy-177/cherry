@@ -9,14 +9,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import dkb, install_tools
+from . import install_tools
 from .config import CherryPaths
-from .errors import CherryError, InstallError
+from .errors import InstallError
+from .expr import system_expr_namespace
 from .lua import lua_sequence, run_script
 from .manifest import Manifest
 from .package import PackageArchive
 from .store import installed_packages
-from .util import pushd, root_file
 
 
 @dataclass
@@ -28,8 +28,6 @@ class InstallContext:
     paths: CherryPaths
     installed: bool = False
     installed_path: Path | None = None
-
-    # ------------------------------------------------------------ Lua 专属函数
 
     @property
     def cache_dir(self) -> Path:
@@ -82,24 +80,6 @@ class InstallContext:
         except OSError as exc:
             raise InstallError(f"packer({name!r}) 复制失败: {exc}") from exc
 
-    def dkrun(self, recipe: Any) -> None:
-        """用内置 devkit 执行包根目录下的配方文件。"""
-        name = str(recipe).strip()
-        if not name:
-            raise InstallError("dkrun() 需要配方文件名")
-        print(f"正在执行{name}", flush=True)
-        try:
-            returncode = run_recipe(self.package_root, name)
-        except CherryError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            raise InstallError(f"执行配方 {name} 失败: {exc}") from exc
-        if returncode != 0:
-            raise InstallError(f"配方 {name} 执行失败（退出码 {returncode}）")
-        print()
-        print("配方执行完毕")
-        print()
-
     def install(self) -> None:
         """把当前包根目录安装进 store。"""
         if self.installed:
@@ -119,7 +99,6 @@ class InstallContext:
         print("设置软件结构中")
         try:
             temp.mkdir()
-            # 只复制包根目录下的文件，额外目录一律丢弃；software/ 是唯一例外。
             for entry in self.package_root.iterdir():
                 if entry.name == "software" or not entry.is_file():
                     continue
@@ -143,9 +122,7 @@ def _check_duplicates(paths: CherryPaths, manifest: Manifest) -> None:
         if package.name.lower() != manifest.name.lower():
             continue
         if package.version == manifest.version:
-            raise InstallError(
-                f"同一个 author@name 下版本号已存在: {manifest.full_name}"
-            )
+            raise InstallError(f"同一个 author@name 下版本号已存在: {manifest.full_name}")
         existing = package.manifest
         if existing is not None and existing.vcode == manifest.vcode:
             raise InstallError(
@@ -188,17 +165,6 @@ def extract_archive(archive: PackageArchive, paths: CherryPaths) -> Path:
         raise
 
 
-def run_recipe(package_root: Path, recipe: str) -> int:
-    """在包根目录运行内置 devkit 的 ``build``，返回它的退出码。"""
-    path = root_file(package_root, recipe)
-    if path is None:
-        raise InstallError(
-            f"找不到配方文件（只支持与 manifest.json 同目录的文件）: {recipe}"
-        )
-    with pushd(package_root):
-        return dkb.devkit(["build", path.name])
-
-
 def install_package(
     package_path: Path | str,
     paths: CherryPaths,
@@ -232,26 +198,20 @@ def install_package(
 
     print("执行install.lua")
     context = InstallContext(package_root=package_root, manifest=manifest, paths=paths)
-    namespace = dkb.expression_namespace(None, dkb.system(), None)
-    try:
-        run_script(
-            script,
-            namespace=namespace,
-            globals_={
-                "dkrun": context.dkrun,
-                "dl": context.dl,
-                "unzip": context.unzip,
-                "push": context.push,
-                "copy": context.copy,
-                "runshell": context.runshell,
-                "packer": context.packer,
-                "install": context.install,
-            },
-        )
-    except CherryError:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        raise InstallError(f"install.lua 执行失败: {exc}") from exc
+    namespace = system_expr_namespace()
+    run_script(
+        script,
+        namespace=namespace,
+        globals_={
+            "dl": context.dl,
+            "unzip": context.unzip,
+            "push": context.push,
+            "copy": context.copy,
+            "runshell": context.runshell,
+            "packer": context.packer,
+            "install": context.install,
+        },
+    )
 
     if not context.installed or context.installed_path is None:
         raise InstallError("install.lua 没有调用 install()，安装未完成")

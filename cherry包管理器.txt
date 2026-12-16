@@ -1,181 +1,77 @@
-cherry本身是devkit的超集，即cherry包含devkit的全部功能，使用cherry devkit devkit指令 即可在cherry里使用devkit
-cherry同时支持cherry的构建系统和devkit的构建系统
-先看cherry包
-cherry包里有manifest.json，先看这个
+cherry 是一个软件包管理器。
+
+cherry 使用 manifest.json 描述软件包，使用 install.lua 控制安装过程，使用 env.lua 管理运行环境。已安装的软件包存放在 cherry_path 指定的根目录下（默认 ~/cherry）。
+
+manifest.json 示例：
 {
-    "name":"example",
-    "author":"examplea",
-    "version":"1.0.0",
-    "desc":"This is an example",
-    "readme":"readme.txt",
-    "license":"License.txt",
-    "vcode":0
+    "name": "example",
+    "author": "examplea",
+    "version": "1.0",
+    "vcode": 2,
+    "desc": "hello",
+    "readme": "readme.txt",
+    "license": "License.txt"
 }
-name就是软件名
-author就算这个软件包的作者
-version是软件包的版本
-这三个必填，这个和store里软件的文件夹结构创建有密切关系
-desc可选，是包的简单描述
-readme就是readme
-license是许可证，安装软件包的时候会打印许可证在终端里，要同意许可证(Y)后才能继续安装，也可也使用-y
-devkit的配方不再写在manifest里，而是在install.lua里用 dkrun("recipe.json") 调用，cherry会使用内置devkit执行这个配方
-vcode全程versioncode，这个是数子类型，用来找出最新的软件包，这个序号越大越新，不可以重复，如果同一个author@name的vcode或version字段重复都会拒绝安装
-接下来是包脚本
-这里的打包和安装脚本是install.lua，下面是install.lua的内容
+
+说明：
+- name/author/version 必须为非空字符串，且不能包含路径分隔符、:、@、NUL，或为 .、..。
+- desc 可选，默认空字符串。
+- readme/license 可选，只能是与 manifest.json 同目录的文件名。
+- vcode 必须为整数且越大越新，用于比较版本新旧；同一 author@name 下 version 与 vcode 不可重复冲突。
+
+install.lua（安装阶段）可用函数：
+- dl(url)：下载文件到包内 cache/，返回本地路径
+- unzip(file)：解压 cache/ 下的 zip，返回解压目录
+- push(folder)：把 cache/ 下的文件夹复制到 softwares/
+- copy(source, dest)：把 cache/ 下的文件或文件夹复制到 softwares/<dest>/...
+- runshell(command)：在 cache/ 里执行一条 shell 命令（表或字符串）
+- packer(candidate)：清空 software/，用 softwares/<candidate>/ 填充
+- install()：把当前包安装进 store（必须调用一次）
+- pyeval(expr)：求值 Python 表达式
+- packname(text)：把 作者名@软件名[:版本号] 解析为表，例如 packname("example@tool") 返回 {name="tool",author="example"}，带版本时返回 {name="tool",author="example",version="v6.7"}；必须至少写成 作者名@软件名
+
+示例（按系统选择候选目录）：
 local system = pyeval("get_system_info()")
-if system ~= "win_amd64"
-    print("Only supports win_amd64")
+if system ~= "win_amd64" then
+    print("Only supports " .. system)
 else
     packer("win_amd64")
     install()
 end
-打包安装脚本的名字必须是install.lua，不能是其他名字
-可以看到其使用pyeval获取表达式返回的值，然后根据值判断是什么系统，这个packer是把softwares文件夹里指定候选包的内容复制到software文件夹，复制前会先清空software里已有的全部内容；packer的参数是候选包名，也就是softwares下第一层文件夹的名字，不一定是系统标识
 
-如果安装前需要执行devkit配方，在install.lua里调用 dkrun("recipe.json") 即可，配方文件必须和manifest.json在同一目录
-install.lua还可以用dl("下载链接")把文件下载到包里的cache文件夹，没有这个文件夹会自动创建，下载时会显示进度条并打印正在下载文件名
-用unzip("cache里的zip文件名")可以解压cache下的文件，默认自动决定解压目录：压缩包内部是平铺的会用压缩包文件名做解压后的文件夹名，如果第一层只有一个文件夹且同级没有其他文件或文件夹就直接把这个文件夹提取到cache下，解压时会显示进度条并打印正在解压文件名
-用push("文件夹")可以把cache下的文件夹连带里面文件推送到softwares文件夹，之后就能用packer打包
-用copy("以包内cache目录为根的路径","softwares里的相对路径")可以把cache下的文件或文件夹复制到softwares里，比如copy("bin\\example.exe","win_amd64\\bin")就是把cache/bin/example.exe复制到softwares/win_amd64/bin，目标目录不存在会自动创建，同名目标会先删除
-用runshell({"echo","hello"})可以在cache文件夹里执行一条shell命令，执行前会始终打印工作目录和命令，命令失败会让安装失败
-dl、unzip、push、runshell都是devkit配方功能的残疾版，由cherry自己实现，不依赖devkit；dl不能指定系统，unzip不能指定system和extract，runshell只能执行一条命令，需要完整功能时用dkrun执行配方；copy不是devkit配方能力，是cherry额外提供的文件复制助手，不对应任何devkit配方字段
-假如文件结构是./softwares/win_amd64/hi.txt和./software，那么packer("win_amd64")就是先清空software里的内容，再把hi.txt复制到software里；这里的win_amd64只是softwares下第一层文件夹名，也就是候选包名，不是packer要求的系统标识
-install是将处理好的software安装到store里，store的文件夹格式是 作者名/软件名/版本号/software，安装好的软件就在 作者名/软件名/版本号/software，而env.lua install.lua License.txt manifest.json readme.txt这些则会在 作者名/软件名/版本号 里，cache和softwares这些安装期文件夹不会进入store
-下面是env.lua这个脚本，这个专门配置环境变量，同样这个脚本也必须叫env.lua
+也可以不使用 packer()，直接在包根目录准备好 software/ 后调用 install()。
+
+env.lua（运行环境，可选）示例：
 local env = {
-    aaa = software()
+    CHERRY_TEST = "yes",
 }
 envconfig(env)
-main("主程序相对于software文件夹的位置")
+main("main.bat")
 
-当cherry使用这个软件的时候会执行这个lua，lua里面执行envconfig让python拿到里面的键值对，即key = value；envconfig会在系统环境变量基础上叠加这些键值对
-areaconfig的用法和envconfig完全一样，但areaconfig会忽略系统环境变量，完全使用内部设定的环境变量，避免变量污染；同一个env.lua里同时调用两者时，以最后一次调用的模式为准
-使用cherry run、exec或shell时，cherry自己的参数必须写在软件包前面，例如cherry run -nenv tool；软件包后面的参数会原样传给软件包。加上--force-area或-area可以强制所有环境配置按areaconfig处理，加上--force-env或-env可以强制所有环境配置按envconfig处理，两者不能同时使用，--no-env或-nenv优先级最高
-main是设置这个软件包的主程序，比如主程序是software\\bin\\main.exe，那么main就可以写成main("bin/main.exe")，cherry在执行这个lua时会获取到主程序的
+- envconfig(table)：在系统环境变量基础上叠加
+- areaconfig(table)：忽略系统环境变量，使用脚本中的变量；同一脚本中最后一次调用生效
+- main(path)：主程序相对于 software/ 的路径
+- software()：返回 software/ 的绝对路径
 
-env.lua和install.lua虽然都是包脚本，但是公共函数只有pyeval和packname：pyeval用于执行python表达式，packname用于把包名解析成表；其他函数是不通用的，比如env不能用packer()或dkrun()函数，因为那是安装器才能用的，同理install也无法找到software()这个函数，因为这是env专有的
-packname("作者名@软件名[:版本号]")会直接返回表，例如packname("example@tool")返回{name="tool",author="example"}，packname("example@tool:v6.7")返回{name="tool",author="example",version="v6.7"}；必须至少写成作者名@软件名，packname("tool")、packname("@example")这种会报错；没有版本号时表里没有version字段
+运行命令参数（run/exec/shell）：
+- cherry 选项必须写在软件包名之前，例如 cherry run -nenv tool；软件包名之后的参数会原样传给主程序或 shell。
+- --no-env / -nenv：忽略 env.lua 的环境配置结果，但仍解析 main；chconfig.lua 中的 envmanager 仍生效
+- --force-area / -area：强制按 areaconfig 语义
+- --force-env / -env：强制按 envconfig 语义，不可同时使用
 
-uninstall.lua是可选的卸载脚本，文件名必须是uninstall.lua，安装时会和其他根文件一起进入store，执行cherry uninstall时会在删除软件包之前执行它，脚本失败会让卸载失败并保留软件包
-uninstall.lua里一般只用两个函数，pyeval和其他脚本一样，runshell需要传入工作目录和命令：runshell(cwd,command)，比如 runshell(pyeval("__import__('pathlib').Path.home()"),{"echo","hello"}) 就是在用户home目录执行echo hello
-runshell的cwd可以是pyeval返回的Path或字符串，相对路径按包根目录解析；cwd不存在或命令退出码非0都会让卸载失败，软件包不会被删除；执行前会始终打印实际使用的工作目录和命令
-install.lua的runshell只有一个参数并且固定在工作目录为包里的cache，uninstall.lua的runshell必须显式给出cwd，这是两者不同的地方
+uninstall.lua（可选）：放在包根目录，卸载前执行。uninstall.lua 中可用 pyeval 与 runshell(cwd, command)；cwd 不存在或命令失败会导致卸载失败并保留包。
 
-cherry默认会在用户的HOME目录创建chconfig.lua的cherry配置文件，里面的格式如下
-local config = {
-    cherry_path = pyeval("__import__('pathlib').Path.home()")
-}
-chconfig(config)
+chconfig.lua：首次运行会在用户 HOME 创建 ~/chconfig.lua，使用 chconfig({...}) 提交配置，pyeval 求值 Python 表达式。cherry_path 为根目录，默认 ~/cherry。
 
-和env类似，执行chconfig函数后python也会拿到配置表，然后cherry_path自然就算cherry的默认文件夹了，也就是cherry文件夹默认是 ~/cherry ，上面的cherry配置和env以及install也是不通用的，当然pyeval和packname除外，还是要靠表达式求值
+常用命令：
+- cherry install 软件包.zip|.chy
+- cherry run 包名 [参数...]（包名支持 作者名@软件名[:版本号]）
+- cherry shell/sh 包名 命令...
+- cherry exec 包名 程序相对software路径 [参数...]
+- cherry list / cherry list search 关键词
+- cherry info 包名 [--readme|--license]
+- cherry cat 包文件 [--readme|--license]
+- cherry uninstall 包名（可用 -y/-n）
+- cherry clean：清理 cache 中的缓存目录
 
-chconfig里还有envmanager，用于在不修改env.lua和系统环境的前提下管理软件包运行环境，规则按调用顺序生效：
-envmanager.env.override({name="软件名",author="作者名",version="可选版本"},环境变量表)  -- 叠加到该包的envconfig上，没写version时对该软件名的所有版本生效
-envmanager.env.cover({name="软件名",author="作者名"},环境变量表)  -- 忽略该包自己的envconfig，改用这里的环境变量，系统环境仍然保留
-envmanager.area.override({name="软件名",author="作者名"},环境变量表)  -- 叠加到该包的areaconfig上，最终隔离系统环境
-envmanager.area.cover({name="软件名",author="作者名"},环境变量表)  -- 忽略该包自己的areaconfig，只使用这里的环境变量
-envmanager.global.override(环境变量表)  -- 所有包的系统层变成 系统环境+这里的环境变量
-envmanager.global.cover(环境变量表)  -- 所有包的系统层变成 这里的环境变量，忽略系统环境
-selector里的name和author必填，version可选；envmanager.env和envmanager.area相当于在env.lua末尾追加一次envconfig/areaconfig，所以规则自己决定最终是叠加还是隔离系统环境；global只改变系统层，envconfig仍会叠加，areaconfig仍然忽略系统层；多条规则命中同一个包时按调用顺序依次应用；环境变量的值转换和envconfig一致
-envmanager的selector也可以直接用packname("作者名@软件名[:版本号]")生成
-
-包的安装过程是这样，先提取软件包里的内容物到 cherry/cache/软件包sha256@时间戳 里，然后执行install.lua；install.lua里调用dl/unzip/push/copy时会使用包里的cache文件夹，调用dkrun时会执行对应配方，最后安装进store；packer和install互不依赖，只需要一份内容的包可以直接在software里放好文件，只调用install，如果要使用执行env.lua获取并配置好环境变量后再使用
-
-使用cherry install 软件包 安装软件包，软件包的后缀名为zip或者chy，chy格式就是zip包前面加上63 68 79这个16进制魔数而已
-cherry包的结构是平铺的，压缩包里的样子大概是下面这样
-example.zip
-│  env.lua
-│  install.lua
-│  License.txt
-│  manifest.json
-│  readme.txt
-│  uninstall.lua（可选）
-如果包要支持多种情况，可以在softwares下放多个候选包，由install.lua调用packer选择其中一个生成software；如果只需要一份内容，也可以直接把文件放进包里的software，install.lua里只调用install即可，包里自带的software不会被删除
-
-使用cherry devbox devkit指令 example.zip 相当于自动释放example这个软件包到cherry/cache并且使用内置devkit子命令执行软件包根目录下的devkit配方，默认配方文件名是recipe.json，比如cherry devbox build example.zip相当于执行devkit build recipe.json，可以用--recipe指定其它配方；找不到配方时会提示该软件包没有配方
-
-store文件夹在 cherry/store里
-
-注意，下面命令中涉及包名的当没有指定版本号的时候默认选最新的
-使用cherry run 软件包 执行对应名字的软件包，如果有重名软件包，使用cherry run 作者名@软件包名 就可以执行，如果想使用特定版本，使用cherry run 作者名@软件包名:版本号 即可使用特定版本，运行软件包会自动执行这个软件包的env.lua
-使用cherry shell 软件包 主命令 子命令 或cherry sh 软件包 主命令 子命令 相当于 切换cwd到软件包所在的software目录下然后执行shell的命令，当然有env并且cherry获取到envconfig或areaconfig的话那么这个cwd同时还在软件包的env里，envconfig会在系统环境变量上叠加，areaconfig会完全覆盖系统的环境变量
-使用cherry exec 软件包 程序相对于software的路径 子命令 在软件包环境变量下执行程序并传入子命令，envconfig叠加到系统环境，areaconfig完全替换系统环境
-使用cherry run 软件包 子命令 相当于执行cherry exec 软件包 env里声明的主程序路径 子命令
-使用--no-env或-nenv参数可以忽略env.lua里的envconfig和areaconfig返回的结果，但不会影响chconfig里的envmanager
-使用--force-area或-area参数可以强制env.lua里的所有环境配置按areaconfig处理，使用--force-env或-env参数可以强制所有环境配置按envconfig处理，两者不能同时使用
-以上cherry参数都要写在软件包前面，例如cherry run -nenv tool；写在软件包后面的参数会当作软件包参数原样传给主程序或shell命令，不会再被cherry解析
-使用cherry uninstall 软件包 即可卸载软件包，卸载前会让按y或n，使用-y或-n可以非交互式的进行；确认后会先执行软件包里的uninstall.lua（如果有），再删除软件包
-使用cherry clean会删除cache里的所有缓存软件包，也就是cache下的所有文件夹；直接放在cache根目录下的文件不会被删除，删除失败时会继续清理其它文件夹并报告失败项
-使用cherry list可以列出所有已安装的软件包，使用cherry list search 软件包 可以搜索软件包，不论直接list还是search都会在软件包下显示desc的内容，使用-ninfo或--no-info可以不显示desc
-> cherry list
-example
-author: examplea
-version: 1.0.0
-This is an example
-
-xxxxx
-author: xxxxxx
-version: 1.0.0
-xxxxxxxxxxxxxxxx
-使用cherry info 软件包 可以展示软件包的信息
-> cherry info example
-This is an example
-----------
-This is an example!!!
-> cherry info example --readme
-This is an example!!!
-> cherry info example --license
-No License
-使用cherry cat 软件包文件名.zip 相当于查看未安装的软件包信息，使用方法和info一样
-> cherry cat example.zip
-This is an example
-----------
-This is an example!!!
-> cherry cat example.zip --readme
-This is an example!!!
-> cherry cat example.zip --license
-No License
-
-卸载软件包
-> cherry uninstall 软件包
-将要卸载软件包，是否继续(y/n)
-y
-执行uninstall.lua
-工作目录: C:\Users\example
-执行命令: echo hello
-卸载完成
-
-清理缓存
-> cherry clean
-已清理2个缓存软件包
-
-安装软件包
-> cherry install example.zip
-This is an example
-----------
-This is an example!!!
-
-是否继续安装(y/n)
-Y
-
-No License
-
-是否同意许可(y/n)
-y
-
-正在执行recipe.json
-recipe的日志输出
-
-配方执行完毕
-
-执行install.lua
-设置软件结构中
-
-软件安装成功
-
-这里所有命令里出现的软件包比如cherry uninstall 软件包 指的是软件包的部分包名，软件包的包名解释如下
-author@name:version这是完整软件包包名
-@author是这个作者的所有软件包，一般只有搜索才能用这个，因为其他操作通常必须是指定单个软件包
-name是软件名，直接使用name只要没有出现两个作者用同一个软件名你还恰好装了两个的情况就没事，一般会卸载这个软件的所有版本
-name:version是软件名加版本号，如果没重复可以卸载指定版本号
-author@name是卸载这个作者这个名字的软件包的所有版本
+软件包安装过程：解压到 cherry/cache/<sha256>@<时间戳>/，执行 install.lua（可使用 dl/unzip/push/copy/runshell/packer，最后 install()），再将结果安装到 store。

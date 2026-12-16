@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import dkb
 from .errors import CherryError, EnvError
+from .expr import system, system_expr_namespace
 from .lua import env_value_to_str, run_script, table_to_dict
 
 
@@ -66,7 +66,7 @@ def load_env(
     def software() -> str:
         return software_dir
 
-    namespace = dkb.expression_namespace(None, dkb.system(), None)
+    namespace = system_expr_namespace()
     namespace["software"] = software
 
     try:

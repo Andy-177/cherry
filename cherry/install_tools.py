@@ -1,10 +1,8 @@
 """``install.lua`` 的轻量构建助手：``dl`` / ``unzip`` / ``push`` / ``copy`` / ``runshell``。
 
-这些能力由 cherry 自己实现，**不依赖 devkit**。其中 ``dl`` / ``unzip`` /
-``push`` / ``runshell`` 对应 devkit 配方里的一小部分字段；``copy`` 不是 devkit
-配方能力，而是 cherry 额外提供的文件复制助手。与配方不同，这里只接受最简单的
-一层参数，例如 ``dl(url)``、``unzip(file)``、``push(folder)``、
-``copy(file, folder)``、``runshell(command)``。
+这些能力由 cherry 自己实现。``dl`` / ``unzip`` / ``push`` / ``runshell`` /
+``copy`` 只接受最简单的一层参数，例如 ``dl(url)``、``unzip(file)``、
+``push(folder)``、``copy(file, folder)``、``runshell(command)``。
 """
 
 from __future__ import annotations

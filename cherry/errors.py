@@ -29,7 +29,3 @@ class EnvError(CherryError):
 
 class UninstallError(CherryError):
     """uninstall.lua 执行失败。"""
-
-
-class DevkitError(CherryError):
-    """调用内置 devkit 失败。"""

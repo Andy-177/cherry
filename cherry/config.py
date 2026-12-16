@@ -23,9 +23,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import dkb
 from .envmanager import EnvManager
 from .errors import CherryError
+from .expr import system_expr_namespace
 from .lua import run_script, table_to_dict
 
 CONFIG_NAME = "chconfig.lua"
@@ -125,7 +125,7 @@ def load_paths(config_path: Path | str | None = None, *, create: bool = True) ->
     def chconfig(table: Any) -> None:
         collected.update(table_to_dict(table))
 
-    namespace = dkb.expression_namespace(None, dkb.system(), None)
+    namespace = system_expr_namespace()
     run_script(
         config_file,
         namespace=namespace,
