@@ -351,7 +351,7 @@ chconfig(config)
 ### `chconfig.lua` 能做什么
 
 - 通过 `chconfig({...})` 提交配置
-- 通过 `pyeval(expr)` 执行 Python 表达式（用于计算路径等）
+- 通过 `pyeval(expr)` 执行 Python 表达式（用于计算路径等，`pyeval`/`packname`/`print` 为通用 Lua API）
 - 通过 `envmanager` 配置运行环境规则（见下文）
 
 ### `cherry_path`（软件库根目录）
@@ -418,11 +418,23 @@ chconfig(config)
 - `readme` / `license` 如果写了，必须是包根（manifest 同级）里的文件名
 - 同一 `author@name` 下，`version` 不能重复，`vcode` 也不能重复
 
+## Lua 脚本通用 API
+
+以下函数在 cherry 执行的 Lua 脚本中都可用（`install.lua` / `env.lua` / `uninstall.lua` / `chconfig.lua`）：
+
+| 函数 | 作用 | 说明 |
+| --- | --- | --- |
+| `pyeval(expr)` | 执行 Python 表达式 | 在受控命名空间中求值，可用于获取系统信息、路径等 |
+| `packname(text)` | 解析包名 | 输入 `"author@name[:version]"`，返回 Lua 表（`author`/`name`/`version`） |
+| `print(...)` | 输出日志 | 参数会转为字符串并用制表符拼接输出 |
+
+> 说明：`runshell` 不是通用同签名函数；它在 `install.lua` / `env.lua` / `uninstall.lua` 中都存在，但参数和工作目录规则不同（见下文各节）。
+
 ## `install.lua` 详解（安装阶段）
 
 `install.lua` 在“解包后的包根目录”执行。你可以在这里下载依赖、解压、挑选平台目录、整理 `software/`，最后调用 `install()`。
 
-### 可用函数
+### 可用函数（install.lua 专属/重点）
 
 | 函数 | 作用 | 说明 |
 | --- | --- | --- |
@@ -433,8 +445,8 @@ chconfig(config)
 | `runshell(command)` | 执行命令 | 在包内 `cache/` 目录执行；命令可传字符串或字符串数组 |
 | `packer(candidate)` | 生成 `software/` | 清空 `software/`，用 `softwares/<candidate>/` 内容填充 |
 | `install()` | 安装进 store | 必须调用；会把根目录文件 + `software/` 写入 store |
-| `pyeval(expr)` | 执行 Python 表达式 | 例如获取系统信息 |
-| `packname(text)` | 解析包名 | 输入 `"author@name[:version]"`，返回 Lua 表 |
+
+通用函数（`pyeval` / `packname` / `print`）也可在 `install.lua` 中使用，见上文“Lua 脚本通用 API”。
 
 ### `install.lua` 执行目录与文件约定
 
@@ -518,6 +530,8 @@ main("main.bat")
 
 ### 可用函数
 
+通用函数 `pyeval` / `packname` / `print` 也可使用（见“Lua 脚本通用 API”）。`env.lua` 专属/重点函数：
+
 - `envconfig(table)`
   - 在**系统环境变量**基础上叠加（类似“继承系统环境 + 覆盖/新增若干变量”）
 - `areaconfig(table)`
@@ -554,7 +568,7 @@ main("main.bat")
 
 可用函数：
 
-- `pyeval(expr)`：执行 Python 表达式
+- 通用函数 `pyeval` / `packname` / `print` 也可使用（见“Lua 脚本通用 API”）
 - `runshell(cwd, command)`：执行命令（注意参数顺序与 `install.lua/env.lua` 不同）
 
 `uninstall.lua` 的 `runshell(cwd, command)` 规则：
