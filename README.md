@@ -92,6 +92,71 @@ cherry install .\example.zip -y   # 自动确认安装与许可
 cherry install .\example.zip -n   # 自动取消
 ```
 
+### 4. 打包成独立可执行文件（Windows，可选，PyInstaller）
+
+如果你不想让用户安装 Python 环境，可以用 PyInstaller 把 cherry 打包成 `exe`。
+
+> PyInstaller 不在 `requirements.txt` 里，请单独安装。建议在虚拟环境中打包，避免把无关包打进去。
+
+#### 4.1 准备环境
+
+```powershell
+python -m venv venv
+venv\Scripts\python.exe -m pip install -U pip
+venv\Scripts\pip.exe install -r requirements.txt
+venv\Scripts\pip.exe install pyinstaller
+```
+
+#### 4.2 在仓库根目录执行打包命令
+
+```powershell
+venv\Scripts\pyinstaller.exe -D -c -n cherry -y --clean ^
+  -p . ^
+  --collect-binaries lupa ^
+  --hidden-import lupa.lua54 ^
+  --distpath dist ^
+  --workpath build\pyinstaller ^
+  --specpath build\pyinstaller ^
+  cherry\__main__.py
+```
+
+如果你使用 PowerShell，不支持 `^` 续行，可以写成一行：
+
+```powershell
+venv\Scripts\pyinstaller.exe -D -c -n cherry -y --clean -p . --collect-binaries lupa --hidden-import lupa.lua54 --distpath dist --workpath build\pyinstaller --specpath build\pyinstaller cherry\__main__.py
+```
+
+打包完成后，产物在：
+
+```text
+dist\cherry\cherry.exe
+```
+
+#### 4.3 打包后运行示例
+
+```powershell
+dist\cherry\cherry.exe --version
+dist\cherry\cherry.exe install .\example.zip
+dist\cherry\cherry.exe run example
+```
+
+#### 4.4 参数说明（为什么这样写）
+
+- `-D`：生成目录版（onedir）。启动快，推荐。
+- `-F`：可改成单文件版（onefile），但启动时会先解压到临时目录，通常更慢。
+- `-c`：控制台程序（保留命令行输出）。
+- `-n cherry`：输出程序名。
+- `-p .`：把仓库根目录加入导入路径，确保能正确找到 `cherry` 包。
+- `--collect-binaries lupa`：收集 `lupa` 的二进制文件（Lua 运行时相关）。
+- `--hidden-import lupa.lua54`：显式包含 `lupa` 的 Lua 后端模块（按你环境中的实际后端调整；常见为 `lupa.lua54`）。
+- `cherry\__main__.py`：入口文件。**不要**把带相对导入的 `cherry\cli.py` 直接作为 PyInstaller 入口。
+
+#### 4.5 常见问题
+
+- **打包后运行报 `No module named 'lupa.lua54'`**：确认打包环境里安装的是同一套 `lupa`，并检查隐藏导入名是否匹配（可先在打包环境里 `python -c "import lupa.lua54"` 验证）。
+- **打包后缺少依赖**：确认是用虚拟环境里的 `pyinstaller`/`python` 打包，并且已安装 `requirements.txt`。
+- **想发给别人用**：发整个 `dist\cherry\` 目录（目录版），不要只发 `cherry.exe`。
+
 ## 命令行（CLI）详解
 
 ### 总览
